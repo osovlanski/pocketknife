@@ -1,4 +1,6 @@
+import { emitUserEvent } from '../../utils/userEvents';
 import { Server as SocketServer, Socket } from 'socket.io';
+import { executionContext } from './executionContext';
 import logger from '../../utils/logger';
 
 interface ProcessState {
@@ -16,13 +18,13 @@ type AgentType = 'email' | 'jobs' | 'travel' | 'learning' | 'problems' | 'ski';
  */
 class ProcessControlService {
   private io: SocketServer | null = null;
-  private processStates: Map<AgentType, ProcessState> = new Map();
+  private processStates: Map<string, ProcessState> = new Map();
   private socketToAgent: Map<string, AgentType> = new Map();
 
   constructor() {
     const agents: AgentType[] = ['email', 'jobs', 'travel', 'learning', 'problems', 'ski'];
     agents.forEach(agent => {
-      this.processStates.set(agent, {
+      this.processStates.set(this.key(agent), {
         isRunning: false,
         shouldStop: false,
         startedAt: null,
@@ -37,7 +39,7 @@ class ProcessControlService {
     io.on('connection', (socket: Socket) => {
       socket.on('stop-process', (data: { agent: AgentType }) => {
         logger.stop(`Stop signal received for ${data.agent} agent`);
-        this.requestStop(data.agent, socket.id);
+        executionContext.run({ userId: socket.data.userId, userEmail: socket.data.userEmail }, () => this.requestStop(data.agent, socket.id));
       });
 
       socket.on('start-process', (data: { agent: AgentType }) => {
@@ -56,10 +58,12 @@ class ProcessControlService {
     logger.success('Process Control Service initialized');
   }
 
+  private key(agent: AgentType): string { return `${executionContext.getStore()?.userId || 'system'}:${agent}`; }
+
   startProcess(agent: AgentType): string {
     const processId = `${agent}-${Date.now()}`;
     
-    this.processStates.set(agent, {
+    this.processStates.set(this.key(agent), {
       isRunning: true,
       shouldStop: false,
       startedAt: new Date(),
@@ -71,11 +75,11 @@ class ProcessControlService {
   }
 
   requestStop(agent: AgentType, requestedBy?: string): void {
-    const state = this.processStates.get(agent);
+    const state = this.processStates.get(this.key(agent));
     
     if (state && state.isRunning) {
       state.shouldStop = true;
-      this.processStates.set(agent, state);
+      this.processStates.set(this.key(agent), state);
       
       this.emitStatus(agent, 'stopping');
       this.emitLog(agent, '🛑 Stop requested - finishing current operation...', 'warning');
@@ -85,17 +89,17 @@ class ProcessControlService {
   }
 
   shouldStop(agent: AgentType): boolean {
-    const state = this.processStates.get(agent);
+    const state = this.processStates.get(this.key(agent));
     return state?.shouldStop ?? false;
   }
 
   isRunning(agent: AgentType): boolean {
-    const state = this.processStates.get(agent);
+    const state = this.processStates.get(this.key(agent));
     return state?.isRunning ?? false;
   }
 
   completeProcess(agent: AgentType, wasStopped: boolean = false): void {
-    this.processStates.set(agent, {
+    this.processStates.set(this.key(agent), {
       isRunning: false,
       shouldStop: false,
       startedAt: null,
@@ -113,17 +117,18 @@ class ProcessControlService {
   }
 
   private emitStatus(agent: AgentType, status: 'started' | 'stopping' | 'stopped' | 'completed'): void {
-    this.io?.emit('process-status', { agent, status });
+    emitUserEvent(this.io, 'process-status', { agent, status });
   }
 
   emitLog(agent: AgentType, message: string, type: 'info' | 'success' | 'warning' | 'error' = 'info'): void {
-    this.io?.emit('log', { message, type, agent });
+    emitUserEvent(this.io, 'log', { message, type, agent });
   }
 
   getAllStates(): Record<AgentType, ProcessState> {
     const result: Partial<Record<AgentType, ProcessState>> = {};
-    this.processStates.forEach((state, agent) => {
-      result[agent] = state;
+    const owner = executionContext.getStore()?.userId || 'system';
+    this.processStates.forEach((state, key) => {
+      if (key.startsWith(`${owner}:`)) result[key.slice(owner.length + 1) as AgentType] = state;
     });
     return result as Record<AgentType, ProcessState>;
   }

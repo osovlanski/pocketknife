@@ -24,10 +24,7 @@ export const cookingManifest: AgentMetadata = {
       action: 'find-recipes',
       description: 'Search for recipes based on ingredients, cuisine, or dietary preferences',
       parameters: [
-        { name: 'query', type: 'string', required: false, description: 'Recipe search query', example: 'pasta' },
-        { name: 'cuisine', type: 'string', required: false, description: 'Cuisine type', example: 'italian' },
-        { name: 'useAvailableOnly', type: 'boolean', required: false, description: 'Only use ingredients from inventory' },
-        { name: 'ingredients', type: 'array', required: false, description: 'Specific ingredients to use' }
+        { name: 'recipeParams', type: 'object', required: false, description: 'Recipe query, cuisine, dietary preferences and inventory restriction' }
       ],
       examples: ['Find me a pasta recipe', 'What can I cook with chicken and rice?']
     },
@@ -35,7 +32,7 @@ export const cookingManifest: AgentMetadata = {
       action: 'get-items',
       description: 'Get inventory items from the kitchen',
       parameters: [
-        { name: 'category', type: 'string', required: false, description: 'Filter by category' }
+        { name: 'filters', type: 'object', required: false, description: 'Inventory filters such as category and status' }
       ],
       examples: ['What do I have in my kitchen?', 'Show me my dairy products']
     },
@@ -43,9 +40,7 @@ export const cookingManifest: AgentMetadata = {
       action: 'add-item',
       description: 'Add an item to the kitchen inventory',
       parameters: [
-        { name: 'name', type: 'string', required: true, description: 'Item name', example: 'Milk' },
-        { name: 'quantity', type: 'number', required: false, description: 'Quantity', example: 2 },
-        { name: 'category', type: 'string', required: false, description: 'Category', example: 'dairy' }
+        { name: 'itemData', type: 'object', required: true, description: 'Inventory item with name, optional quantity, unit and category' }
       ],
       examples: ['Add milk to my inventory', 'I bought 2 dozen eggs']
     },
@@ -61,9 +56,8 @@ export const cookingManifest: AgentMetadata = {
       action: 'add-list-item',
       description: 'Add an item to a shopping list',
       parameters: [
-        { name: 'listId', type: 'string', required: true, description: 'Shopping list ID' },
-        { name: 'name', type: 'string', required: true, description: 'Item name' },
-        { name: 'quantity', type: 'number', required: false, description: 'Quantity' }
+        { name: 'listId', type: 'string', required: true, description: 'Owned shopping list ID' },
+        { name: 'listItemData', type: 'object', required: true, description: 'Item with name, quantity and unit' }
       ],
       examples: ['Add bread to my shopping list']
     },

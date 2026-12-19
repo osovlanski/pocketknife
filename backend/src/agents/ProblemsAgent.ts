@@ -12,12 +12,13 @@ import { AgentMetadata, AgentResult, AgentParams } from './types';
 import { getManifest } from './manifests';
 import { getPrisma } from '../services/core/databaseService';
 import { googleSearchService } from '../services/core/googleSearchService';
+import problemSolvingService from '../services/problemSolving/problemSolvingService';
 import { configService } from '../services/core/configService';
 
 type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
 interface ProblemsParams extends AgentParams {
-  action: 'save-solution' | 'get-solved' | 'search-solutions' | 'update-preferences';
+  action: 'search' | 'save-solution' | 'get-solved' | 'search-solutions' | 'update-preferences';
   difficulty?: string;
   source?: string;
   problemData?: any;
@@ -32,6 +33,7 @@ interface ProblemsParams extends AgentParams {
 }
 
 interface ProblemsResult {
+  problems?: unknown[];
   savedProblem?: any;
   solvedProblems?: any[];
   solutionResults?: SolutionSearchResult[];
@@ -55,6 +57,12 @@ export class ProblemsAgent extends AbstractAgent {
     const { action } = params;
 
     switch (action) {
+      case 'search': {
+        if (!params.query) return { success: false, error: 'Query is required' };
+        const difficulty = (['Easy', 'Medium', 'Hard'] as const).find(value => value.toLowerCase() === params.difficulty?.toLowerCase());
+        const problems = await problemSolvingService.searchProblems({ query: params.query, difficulty, source: params.source ? [params.source] : undefined });
+        return { success: true, data: { problems } };
+      }
       case 'save-solution':
         return this.saveSolution(params);
       case 'get-solved':

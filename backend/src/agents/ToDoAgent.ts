@@ -340,7 +340,7 @@ export class ToDoAgent extends AbstractAgent {
     if (!prisma) return { success: false, error: 'Database not available' };
 
     try {
-      const existingTask = await prisma.task.findUnique({ where: { id: taskId } });
+      const existingTask = await prisma.task.findUnique({ where: { id: taskId, userId } });
       
       const task = await prisma.task.update({
         where: { id: taskId, userId },
@@ -586,7 +586,7 @@ export class ToDoAgent extends AbstractAgent {
             if (eventId) {
               // Save the calendar event ID back to the task
               await prisma.task.update({
-                where: { id: task.id },
+                where: { id: task.id, userId },
                 data: { 
                   googleEventId: eventId,
                   lastSyncedAt: new Date()
@@ -695,7 +695,7 @@ export class ToDoAgent extends AbstractAgent {
 
     try {
       await prisma.routinePattern.update({
-        where: { id: routineId },
+        where: { id: routineId, userId },
         data: { isApproved: true }
       });
 
@@ -720,7 +720,7 @@ export class ToDoAgent extends AbstractAgent {
 
     try {
       await prisma.routinePattern.update({
-        where: { id: routineId },
+        where: { id: routineId, userId },
         data: { isDismissed: true }
       });
 
@@ -1039,7 +1039,7 @@ Respond ONLY with valid JSON:
         const prisma = getPrisma();
         if (prisma) {
           await prisma.task.update({
-            where: { id: task.id },
+            where: { id: task.id, userId },
             data: { googleEventId: eventId, lastSyncedAt: new Date() }
           });
         }

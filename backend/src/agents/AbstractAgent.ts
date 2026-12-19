@@ -1,3 +1,6 @@
+import { actionPayloadSchema } from './actionContracts';
+import { executionContext } from '../services/core/executionContext';
+import { emitUserEvent } from '../utils/userEvents';
 /**
  * AbstractAgent - Base class for all agents
  * 
@@ -206,6 +209,13 @@ export abstract class AbstractAgent implements IPersistentAgent {
     params: unknown,
     options?: { skipValidation?: boolean }
   ): { valid: true; data: T } | { valid: false; error: string } {
+    const shared = actionPayloadSchema(this.metadata, action);
+    if (shared) {
+      const { action: ignoredAction, userId, ...payload } = params as Record<string, unknown>;
+      const result = shared.safeParse(payload);
+      if (!result.success) return { valid: false, error: result.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ') };
+      return { valid: true, data: { ...result.data, action, userId } as T };
+    }
     const schema = this.validationSchemas[action];
 
     // Check if validation should be skipped
@@ -240,7 +250,17 @@ export abstract class AbstractAgent implements IPersistentAgent {
    * Execute the agent's main task
    * Wraps the implementation with lifecycle management, rate limiting, and retry logic
    */
+  private executing = false;
+  private timedOut = false;
+  private ownerUserId?: string;
+
+  ownsExecution(userId: string): boolean { return this.executing && this.ownerUserId === userId; }
+
   async execute(params: AgentParams): Promise<AgentResult> {
+    if (this.executing) return { success: false, error: 'Agent is already running' };
+    this.executing = true;
+    this.timedOut = false;
+    this.ownerUserId = params.userId;
     const startTime = Date.now();
     const action = (params as any).action || 'execute';
     
@@ -256,7 +276,7 @@ export abstract class AbstractAgent implements IPersistentAgent {
       }
 
       // Validate input if schema exists
-      const validation = this.validateParams(action, params);
+      const validation = this.validateParams<AgentParams>(action, params);
       if (!validation.valid) {
         return {
           success: false,
@@ -281,11 +301,11 @@ export abstract class AbstractAgent implements IPersistentAgent {
       const timeout = this.getActionTimeout(action);
       
       // Execute with retry logic, timeout, and circuit breaker
-      const result = await this.executeWithProtection(params, action, timeout);
+      const result = await this.executeWithProtection({ ...validation.data, action, userId: params.userId }, action, timeout);
       
       // Update state based on result
       const duration = Date.now() - startTime;
-      this.state.status = this.stopRequested ? 'idle' : 'completed';
+      this.state.status = this.stopRequested ? 'idle' : result.success ? 'completed' : 'error';
       this.state.lastRunAt = new Date();
       this.state.progress = 100;
       
@@ -299,10 +319,10 @@ export abstract class AbstractAgent implements IPersistentAgent {
         return { ...result, stopped: true, duration };
       }
       
-      this.emitLog(`✅ ${this.metadata.name} completed successfully`, 'success');
-      this.emitStatus('completed');
+      this.emitLog(result.success ? `✅ ${this.metadata.name} completed successfully` : `❌ ${this.metadata.name} failed: ${result.error || 'Unknown error'}`, result.success ? 'success' : 'error');
+      this.emitStatus(result.success ? 'completed' : 'error');
       
-      // Log activity to database (will use default user if userId not provided)
+      // Log activity for the explicit or verified execution identity.
       await this.saveUserActivity(params.userId, action, {
         success: result.success,
         duration,
@@ -328,6 +348,8 @@ export abstract class AbstractAgent implements IPersistentAgent {
         error: error.message,
         duration
       };
+    } finally {
+      if (!this.timedOut) { this.executing = false; this.ownerUserId = undefined; }
     }
   }
 
@@ -349,6 +371,8 @@ export abstract class AbstractAgent implements IPersistentAgent {
         },
         {
           ...this.config.retryOptions,
+          // Provider adapters may retry safe calls; replaying a whole action can duplicate writes.
+          maxRetries: 0,
           operationName: `${this.metadata.name}:${action}`,
           isRetryable: (error) => {
             // Don't retry validation errors or user-caused errors
@@ -382,6 +406,8 @@ export abstract class AbstractAgent implements IPersistentAgent {
   private async executeWithTimeout(params: AgentParams, timeoutMs: number): Promise<AgentResult> {
     return new Promise(async (resolve, reject) => {
       const timeoutId = setTimeout(() => {
+        this.timedOut = true;
+        this.stopRequested = true;
         reject(new Error(`Operation timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
@@ -392,6 +418,10 @@ export abstract class AbstractAgent implements IPersistentAgent {
       } catch (error) {
         clearTimeout(timeoutId);
         reject(error);
+      } finally {
+        // A timeout cannot cancel arbitrary provider calls. Keep the singleton
+        // reserved until the underlying operation settles to avoid overlap.
+        if (this.timedOut) { this.executing = false; this.ownerUserId = undefined; }
       }
     });
   }
@@ -583,7 +613,9 @@ export abstract class AbstractAgent implements IPersistentAgent {
    * Get the current state
    */
   getState(): AgentState {
-    return { ...this.state };
+    // Snapshots are exposed by shared HTTP/socket status APIs. Provider errors
+    // can contain private inputs; return details only in the executing request.
+    return { ...this.state, lastError: this.state.lastError ? 'Execution failed' : null };
   }
 
   /**
@@ -592,7 +624,7 @@ export abstract class AbstractAgent implements IPersistentAgent {
   emitLog(message: string, type: LogType = 'info'): void {
     logger.agent(message, { agent: this.metadata.id });
     
-    this.io?.emit('log', {
+    emitUserEvent(this.io, 'log', {
       message,
       type,
       agent: this.metadata.id,
@@ -606,7 +638,7 @@ export abstract class AbstractAgent implements IPersistentAgent {
   emitProgress(progress: number): void {
     this.state.progress = Math.min(100, Math.max(0, progress));
     
-    this.io?.emit('agent-progress', {
+    emitUserEvent(this.io, 'agent-progress', {
       agent: this.metadata.id,
       progress: this.state.progress
     });
@@ -619,7 +651,7 @@ export abstract class AbstractAgent implements IPersistentAgent {
     // Record agent state in telemetry
     telemetryService.setAgentState(this.metadata.id, status);
     
-    this.io?.emit('agent-status', {
+    emitUserEvent(this.io, 'agent-status', {
       agent: this.metadata.id,
       status,
       state: this.getState()
@@ -628,16 +660,11 @@ export abstract class AbstractAgent implements IPersistentAgent {
 
   /**
    * Save user activity to database
-   * If userId is not provided, will attempt to get the default user
+   * If userId is not provided, use only the verified execution identity.
    */
   async saveUserActivity(userId: string | undefined, action: string, data: unknown): Promise<void> {
     try {
-      // Get default user if not provided
-      let effectiveUserId = userId;
-      if (!effectiveUserId && databaseService.isConfigured()) {
-        const defaultUser = await databaseService.getDefaultUser();
-        effectiveUserId = defaultUser?.id;
-      }
+      const effectiveUserId = userId || executionContext.getStore()?.userId;
 
       if (!effectiveUserId) {
         logger.debug('Skipping activity log - no userId available', { agent: this.metadata.id });

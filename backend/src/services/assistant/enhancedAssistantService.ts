@@ -387,14 +387,14 @@ class EnhancedAssistantService {
 
       // Execute tools in parallel
       const toolResults = await executeToolsParallel(
-        toolCalls.map(tc => ({ name: tc.name, input: tc.input })),
+        toolCalls.map(tc => ({ id: tc.tool_use_id, name: tc.name, input: tc.input })),
         userId
       );
 
       // Record tool calls, sources, and accumulate results for structured data
       for (const toolCall of toolCalls) {
         allToolCalls.push(toolCall);
-        const result = toolResults.get(toolCall.name);
+        const result = toolResults.get(toolCall.tool_use_id);
         if (result) {
           allToolResults.set(toolCall.name, result);
         }
@@ -420,7 +420,7 @@ class EnhancedAssistantService {
           content: toolCalls.map(tc => ({
             type: 'tool_result' as const,
             tool_use_id: tc.tool_use_id,
-            content: JSON.stringify(toolResults.get(tc.name) || { error: 'Tool not found' })
+            content: JSON.stringify(toolResults.get(tc.tool_use_id) || { error: 'Tool not found' })
           }))
         }
       ];

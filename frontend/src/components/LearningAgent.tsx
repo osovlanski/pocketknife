@@ -120,7 +120,7 @@ const LearningAgent = () => {
   };
 
   useEffect(() => {
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { withCredentials: true });
 
     socketRef.current.on('learning-resource', (resource: LearningResource) => {
       setResources(prev => {

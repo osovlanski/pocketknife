@@ -1,7 +1,6 @@
+import { emitUserEvent } from '../../utils/userEvents';
+import { emailWorkflowService } from './emailWorkflowService';
 import cron from 'node-cron';
-import gmailService from './gmailService';
-import claudeService from '../core/claudeService';
-import emailProcessor from '../../utils/emailProcessor';
 
 interface SchedulerConfig {
   enabled: boolean;
@@ -34,31 +33,7 @@ class EmailSchedulerService {
    * Start automatic email processing
    */
   start(cronExpression?: string) {
-    if (this.task) {
-      this.stop();
-    }
-
-    const expression = cronExpression || this.config.cronExpression;
-
-    // Validate cron expression
-    if (!cron.validate(expression)) {
-      throw new Error(`Invalid cron expression: ${expression}`);
-    }
-
-    this.config.cronExpression = expression;
-    this.config.enabled = true;
-
-    this.task = cron.schedule(expression, async () => {
-      await this.processEmails();
-    });
-
-    console.log(`✅ Email scheduler started with cron: ${expression}`);
-    this.logToFrontend('📅 Email scheduler started - automatic processing enabled', 'success');
-
-    // Calculate next run
-    this.updateNextRun();
-
-    return this.getStatus();
+    throw new Error('Automatic email processing is disabled until durable account-scoped processing claims are available');
   }
 
   /**
@@ -81,74 +56,13 @@ class EmailSchedulerService {
    * Process emails (called by cron or manually)
    */
   async processEmails() {
-    console.log('🔄 Running scheduled email processing...');
-    this.logToFrontend('🔄 Running scheduled email processing...', 'info');
-    
     this.config.lastRun = new Date();
-
     try {
-      // Get unprocessed emails
-      const emails = await gmailService.getUnprocessedEmails();
-      
-      if (emails.length === 0) {
-        console.log('📭 No new emails to process');
-        this.logToFrontend('📭 No new emails to process', 'info');
-        this.updateNextRun();
-        return { processed: 0 };
-      }
-
-      console.log(`📧 Found ${emails.length} emails to process`);
-      this.logToFrontend(`📧 Found ${emails.length} emails to process`, 'info');
-
-      let processed = 0;
-      let invoices = 0;
-      let jobOffers = 0;
-      let spam = 0;
-
-      for (const email of emails) {
-        try {
-          // Classify email using Claude
-          const classification = await claudeService.classifyEmail(email);
-
-          switch (classification.category) {
-            case 'invoice':
-              await emailProcessor.handleInvoice(email, classification);
-              invoices++;
-              break;
-            case 'job_offer':
-              await emailProcessor.handleJobOffer(email, classification);
-              jobOffers++;
-              break;
-            case 'spam':
-              await emailProcessor.handleSpam(email);
-              spam++;
-              break;
-            default:
-              // Other category - just mark as processed
-              await gmailService.addLabel(email.id, 'Processed');
-          }
-
-          processed++;
-          this.config.processedCount = (this.config.processedCount || 0) + 1;
-        } catch (error: any) {
-          console.error(`❌ Error processing email ${email.id}:`, error.message);
-          this.config.errorCount = (this.config.errorCount || 0) + 1;
-        }
-      }
-
-      const summary = `✅ Processed ${processed} emails: ${invoices} invoices, ${jobOffers} job offers, ${spam} spam`;
-      console.log(summary);
-      this.logToFrontend(summary, 'success');
-
-      this.updateNextRun();
-
-      return { processed, invoices, jobOffers, spam };
-    } catch (error: any) {
-      console.error('❌ Error in scheduled processing:', error.message);
-      this.logToFrontend(`❌ Scheduled processing error: ${error.message}`, 'error');
-      this.config.errorCount = (this.config.errorCount || 0) + 1;
-      throw error;
-    }
+      const result = await emailWorkflowService.processUnread();
+      this.config.processedCount = (this.config.processedCount || 0) + result.processed;
+      this.config.errorCount = (this.config.errorCount || 0) + result.errors;
+      return result;
+    } finally { this.updateNextRun(); }
   }
 
   /**
@@ -213,7 +127,7 @@ class EmailSchedulerService {
    */
   private logToFrontend(message: string, type: string) {
     if (this.io) {
-      this.io.emit('log', { message, type });
+      emitUserEvent(this.io, 'log', { message, type });
     }
   }
 

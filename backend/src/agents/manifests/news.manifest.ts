@@ -17,7 +17,7 @@ export const newsManifest: AgentMetadata = {
       action: 'get-feed',
       description: 'Get personalized news feed',
       parameters: [
-        { name: 'topics', type: 'array', required: false, description: 'Filter by topics' }
+        { name: 'maxResults', type: 'number', required: false, description: 'Maximum personalized articles' }
       ],
       examples: ['Show me the latest tech news', "What's happening in AI today?"]
     },

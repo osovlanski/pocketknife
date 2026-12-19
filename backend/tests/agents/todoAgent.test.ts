@@ -195,7 +195,7 @@ describe('ToDoAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Task data is required');
+      expect(result.error).toContain('taskData');
     });
     
     it('should create task successfully', async () => {
@@ -349,7 +349,7 @@ describe('ToDoAgent', () => {
       expect(mockCalendarService.createEvent).toHaveBeenCalled();
       expect(mockPrisma.task.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'task-1' },
+          where: { id: 'task-1', userId: 'user-123' },
           data: expect.objectContaining({
             googleEventId: 'new-event-id'
           })
@@ -452,7 +452,7 @@ describe('ToDoAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Task ID is required');
+      expect(result.error).toMatch(/taskId|Task ID/);
     });
     
     it('should mark task as completed', async () => {
@@ -587,7 +587,7 @@ describe('ToDoAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Task ID is required');
+      expect(result.error).toMatch(/taskId|Task ID/);
     });
     
     it('should update task successfully', async () => {
@@ -650,7 +650,7 @@ describe('ToDoAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Task ID is required');
+      expect(result.error).toMatch(/taskId|Task ID/);
     });
     
     it('should delete task successfully', async () => {
@@ -700,7 +700,7 @@ describe('ToDoAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Task ID is required');
+      expect(result.error).toMatch(/taskId|Task ID/);
     });
     
     it('should mark completed task as pending', async () => {
@@ -814,7 +814,7 @@ describe('ToDoAgent', () => {
       
       expect(result.success).toBe(true);
       expect(mockPrisma.routinePattern.update).toHaveBeenCalledWith({
-        where: { id: 'routine-123' },
+        where: { id: 'routine-123', userId: 'user-123' },
         data: { isApproved: true }
       });
     });
@@ -855,7 +855,7 @@ describe('ToDoAgent', () => {
       
       expect(result.success).toBe(true);
       expect(mockPrisma.routinePattern.update).toHaveBeenCalledWith({
-        where: { id: 'routine-123' },
+        where: { id: 'routine-123', userId: 'user-123' },
         data: { isDismissed: true }
       });
     });

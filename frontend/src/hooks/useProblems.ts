@@ -93,7 +93,7 @@ export const useProblems = (): UseProblemsReturn => {
 
   // Socket connection for streaming
   useEffect(() => {
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { withCredentials: true });
     
     socketRef.current.on('problem-stream', (data: { content: string; done: boolean }) => {
       if (data.done) {

@@ -54,8 +54,7 @@ class GmailService {
     try {
       // Check if we have valid credentials
       if (!googleAuthService.isAuthenticated()) {
-        console.warn('⚠️ No Gmail access token. Returning mock emails for testing.');
-        return this.getMockEmails();
+        throw new Error('Google authentication required');
       }
 
       const gmail = await this.ensureValidClient();
@@ -77,92 +76,8 @@ class GmailService {
       return emails;
     } catch (error) {
       console.error('Error fetching emails:', error);
-      console.warn('⚠️ Returning mock emails for testing.');
-      return this.getMockEmails();
+      throw error;
     }
-  }
-
-  private getMockEmails() {
-    // Return mock emails for testing when OAuth is not configured
-    return [
-      {
-        id: 'mock-1',
-        subject: 'חשבון חשמל לחודש נובמבר 2025 - Electric Bill November',
-        from: 'billing@electric.co.il',
-        date: new Date().toISOString(),
-        snippet: 'חשבון עבור תקופה 01.11.2025 - 30.11.2025. סכום לתשלום: ₪450',
-        body: `חשבון חשמל
-תקופה: 01.11.2025 - 30.11.2025
-סכום לתשלום: ₪450
-תאריך אחרון לתשלום: 15.12.2025
-
-Electric Bill
-Period: 01.11.2025 - 30.11.2025
-Amount Due: ₪450
-Due Date: 15.12.2025`
-      },
-      {
-        id: 'mock-2',
-        subject: 'ארנונה דצמבר 2025 - Municipal Tax',
-        from: 'city@municipality.gov.il',
-        date: new Date().toISOString(),
-        snippet: 'חשבון ארנונה לתקופה 01.12.2025 - 31.12.2025',
-        body: `ארנונה - Municipal Tax
-לתקופה: 01.12.2025 - 31.12.2025
-סכום: ₪1,200
-תשלום עד: 10.01.2026`
-      },
-      {
-        id: 'mock-3',
-        subject: 'Interview Invitation - Senior Developer Position',
-        from: 'hr@tech-company.com',
-        date: new Date().toISOString(),
-        snippet: 'We would like to invite you for an interview for the Senior Developer position',
-        body: `Dear Candidate,
-
-We are pleased to invite you for an interview for the Senior Developer position at our company.
-
-Interview Details:
-- Date: Next Week
-- Location: Tel Aviv Office
-- Duration: 1-2 hours
-
-Please confirm your availability.
-
-Best regards,
-HR Team`
-      },
-      {
-        id: 'mock-4',
-        subject: '🎉 50% OFF - Limited Time Offer!',
-        from: 'marketing@shop.com',
-        date: new Date().toISOString(),
-        snippet: 'Exclusive discount! Get 50% off all products this week only!',
-        body: `Limited Time Offer!
-50% OFF Everything!
-
-Shop now and save big!
-This week only - don't miss out!
-
-Click here to shop: www.shop.com/sale`
-      },
-      {
-        id: 'mock-5',
-        subject: 'חשבון מים - Water Bill December 2025',
-        from: 'water@water-corp.co.il',
-        date: new Date().toISOString(),
-        snippet: 'חשבון מים לחודש דצמבר',
-        body: `חשבון מים
-חודש: דצמבר 2025
-צריכה: 15 מ"ק
-סכום: ₪120
-
-Water Bill
-Month: December 2025
-Usage: 15 cubic meters
-Amount: ₪120`
-      }
-    ];
   }
 
   async getEmailDetails(messageId: string) {
@@ -230,10 +145,16 @@ Amount: ₪120`
       });
     } catch (error) {
       console.error('Error adding label:', error);
+      throw error;
     }
   }
 
   async moveToFolder(messageId: string, folderLabel: string) {
+    const gmail = await this.ensureValidClient();
+    if (folderLabel === 'SPAM') {
+      await gmail.users.messages.modify({ userId: 'me', id: messageId, requestBody: { addLabelIds: ['SPAM'], removeLabelIds: ['INBOX', 'UNREAD'] } });
+      return;
+    }
     await this.addLabel(messageId, folderLabel);
   }
 }

@@ -238,7 +238,7 @@ export class AssistantAgent extends AbstractAgent {
           : 'New Conversation';
 
         await prisma.assistantConversation.upsert({
-          where: { id: conversationId },
+          where: { id: conversationId, userId },
           create: {
             id: conversationId,
             userId,
@@ -289,8 +289,8 @@ export class AssistantAgent extends AbstractAgent {
     const prisma = getPrisma();
     if (prisma) {
       try {
-        await prisma.assistantConversation.delete({
-          where: { id: conversationId }
+        await prisma.assistantConversation.deleteMany({
+          where: { id: conversationId, userId }
         });
       } catch (error) {
         // Ignore if doesn't exist

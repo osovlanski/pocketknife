@@ -7,18 +7,7 @@
 
 import { Request, Response } from 'express';
 import { shoppingAgent } from '../agents/ShoppingAgent';
-import { databaseService } from '../services/core/databaseService';
-
-/**
- * Get the effective user ID (from request or default user)
- */
-const getEffectiveUserId = async (requestUserId?: string): Promise<string | null> => {
-  if (requestUserId && requestUserId !== 'default-user') {
-    return requestUserId;
-  }
-  const defaultUser = await databaseService.getDefaultUser();
-  return defaultUser?.id || null;
-};
+import { getEffectiveUserId } from '../utils/controllerHelpers';
 
 /**
  * Search products across sources
@@ -26,7 +15,7 @@ const getEffectiveUserId = async (requestUserId?: string): Promise<string | null
 export const searchProducts = async (req: Request, res: Response) => {
   try {
     const { userId: requestUserId, query, sources, filters } = req.body;
-    const userId = await getEffectiveUserId(requestUserId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found. Please ensure database is configured.' });
@@ -57,7 +46,7 @@ export const searchProducts = async (req: Request, res: Response) => {
 export const searchByHobby = async (req: Request, res: Response) => {
   try {
     const { userId: requestUserId, hobbies, query } = req.body;
-    const userId = await getEffectiveUserId(requestUserId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -86,7 +75,7 @@ export const searchByHobby = async (req: Request, res: Response) => {
  */
 export const getDeals = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -123,7 +112,7 @@ export const getDeals = async (req: Request, res: Response) => {
 export const saveProduct = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -152,7 +141,7 @@ export const saveProduct = async (req: Request, res: Response) => {
 export const unsaveProduct = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -180,7 +169,7 @@ export const unsaveProduct = async (req: Request, res: Response) => {
  */
 export const getSavedProducts = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -209,7 +198,7 @@ export const setPriceAlert = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { userId: requestUserId, targetPrice } = req.body;
-    const userId = await getEffectiveUserId(requestUserId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -238,7 +227,7 @@ export const setPriceAlert = async (req: Request, res: Response) => {
  */
 export const getPriceAlerts = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -266,7 +255,7 @@ export const getPriceAlerts = async (req: Request, res: Response) => {
 export const updateInterests = async (req: Request, res: Response) => {
   try {
     const { userId: requestUserId, interests } = req.body;
-    const userId = await getEffectiveUserId(requestUserId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -294,7 +283,7 @@ export const updateInterests = async (req: Request, res: Response) => {
  */
 export const getSuggestions = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });

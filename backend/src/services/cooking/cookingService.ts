@@ -324,10 +324,12 @@ export const cookingService = {
     return lists;
   },
   
-  addListItem: async (listId: string, item: ShoppingListItemData) => {
+  addListItem: async (listId: string, item: ShoppingListItemData, userId: string) => {
     const prisma = getPrisma();
     if (!prisma) throw new Error('Database not available');
 
+    const list = await prisma.groceryList.findUnique({ where: { id: listId, userId } });
+    if (!list) throw new Error('Shopping list not found');
     const listItem = await prisma.groceryListItem.create({
       data: {
         listId,
@@ -341,12 +343,12 @@ export const cookingService = {
     return listItem;
   },
   
-  toggleListItem: async (listItemId: string, isChecked: boolean) => {
+  toggleListItem: async (listItemId: string, isChecked: boolean, userId: string) => {
     const prisma = getPrisma();
     if (!prisma) throw new Error('Database not available');
 
     const item = await prisma.groceryListItem.update({
-      where: { id: listItemId },
+      where: { id: listItemId, list: { userId } },
       data: {
         isChecked,
         checkedAt: isChecked ? new Date() : null
@@ -587,8 +589,10 @@ export const cookingService = {
     invoiceId: string,
     invoiceDate: Date,
     merchant: string,
-    items: Array<{ name: string; quantity?: number; unit?: string; price?: number }>
+    items: Array<{ name: string; quantity?: number; unit?: string; price?: number }>,
+    userId: string
   ): Promise<ProcessedInvoiceResult> => {
+    if (!userId) throw new Error('Authenticated user is required');
     const prisma = getPrisma();
     if (!prisma) throw new Error('Database not available');
 
@@ -601,6 +605,7 @@ export const cookingService = {
         // Create invoice item record
         await prisma.groceryInvoiceItem.create({
           data: {
+            userId,
             invoiceId,
             invoiceDate,
             merchant,
@@ -635,7 +640,7 @@ export const cookingService = {
 
     // Get unprocessed invoice items
     const invoiceItems = await prisma.groceryInvoiceItem.findMany({
-      where: { invoiceId, isProcessed: false }
+      where: { userId, invoiceId, isProcessed: false }
     });
 
     if (invoiceItems.length === 0) {
@@ -709,7 +714,7 @@ Respond with JSON only: {"matchedItem": "exact name from inventory or null", "co
 
         // Update invoice item with match result
         await prisma.groceryInvoiceItem.update({
-          where: { id: invoiceItem.id },
+          where: { id: invoiceItem.id, userId },
           data: {
             isProcessed: true,
             processedAt: new Date(),
@@ -723,7 +728,7 @@ Respond with JSON only: {"matchedItem": "exact name from inventory or null", "co
         if (matchedGroceryId) {
           // Update matched inventory item
           await prisma.groceryItem.update({
-            where: { id: matchedGroceryId },
+            where: { id: matchedGroceryId, userId },
             data: {
               lastPurchasedAt: invoiceItem.invoiceDate || new Date(),
               lastPurchasePrice: invoiceItem.price,

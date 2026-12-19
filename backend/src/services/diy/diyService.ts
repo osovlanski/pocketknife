@@ -356,12 +356,12 @@ Be thorough, practical, and prioritize safety. Include specific measurements and
   /**
    * Get a specific project by ID
    */
-  getProject: async (projectId: string): Promise<any | null> => {
+  getProject: async (projectId: string, userId: string): Promise<any | null> => {
     const prisma = getPrisma();
     if (!prisma) return null;
 
     return prisma.dIYProject.findUnique({
-      where: { id: projectId }
+      where: { id: projectId, userId }
     });
   },
 
@@ -371,13 +371,14 @@ Be thorough, practical, and prioritize safety. Include specific measurements and
   updateProjectStatus: async (
     projectId: string,
     status: 'planning' | 'shopping' | 'in_progress' | 'completed' | 'paused' | 'abandoned',
-    metadata?: { startedAt?: Date; completedAt?: Date; actualTime?: number; actualCost?: number }
+    metadata: { startedAt?: Date; completedAt?: Date; actualTime?: number; actualCost?: number },
+    userId: string
   ): Promise<void> => {
     const prisma = getPrisma();
     if (!prisma) return;
 
     await prisma.dIYProject.update({
-      where: { id: projectId },
+      where: { id: projectId, userId },
       data: {
         status,
         ...(metadata?.startedAt ? { startedAt: metadata.startedAt } : {}),
@@ -399,6 +400,8 @@ Be thorough, practical, and prioritize safety. Include specific measurements and
     const prisma = getPrisma();
     if (!prisma) return null;
 
+    const project = await prisma.dIYProject.findUnique({ where: { id: projectId, userId } });
+    if (!project) throw new Error('Project not found');
     // Create a product search for tracking
     const search = await prisma.productSearch.create({
       data: {
@@ -427,7 +430,7 @@ Be thorough, practical, and prioritize safety. Include specific measurements and
 
     // Link shopping list to project
     await prisma.dIYProject.update({
-      where: { id: projectId },
+      where: { id: projectId, userId },
       data: { shoppingListId: search.id }
     });
 
@@ -671,13 +674,14 @@ Return as JSON with this EXACT format:
       notes?: string;
       lessonsLearned?: string[];
       actualDifficulty?: string;
-    }
+    },
+    userId: string
   ): Promise<void> => {
     const prisma = getPrisma();
     if (!prisma) return;
 
     await prisma.dIYProject.update({
-      where: { id: projectId },
+      where: { id: projectId, userId },
       data: {
         rating: feedback.rating,
         notes: feedback.notes,
@@ -689,12 +693,12 @@ Return as JSON with this EXACT format:
   /**
    * Get similar projects for inspiration
    */
-  getSimilarProjects: async (projectId: string): Promise<DIYSearchResult[]> => {
+  getSimilarProjects: async (projectId: string, userId: string): Promise<DIYSearchResult[]> => {
     const prisma = getPrisma();
     if (!prisma) return [];
 
     const project = await prisma.dIYProject.findUnique({
-      where: { id: projectId },
+      where: { id: projectId, userId },
       select: { category: true, title: true }
     });
 
@@ -708,13 +712,14 @@ Return as JSON with this EXACT format:
    */
   shareProject: async (
     projectId: string,
-    platforms: ('notion' | 'discord' | 'telegram')[]
+    platforms: ('notion' | 'discord' | 'telegram')[],
+    userId: string
   ): Promise<Record<string, boolean>> => {
     const prisma = getPrisma();
     if (!prisma) return {};
 
     const project = await prisma.dIYProject.findUnique({
-      where: { id: projectId }
+      where: { id: projectId, userId }
     });
 
     if (!project) return {};
@@ -723,7 +728,7 @@ Return as JSON with this EXACT format:
 
     // Update shared platforms
     await prisma.dIYProject.update({
-      where: { id: projectId },
+      where: { id: projectId, userId },
       data: { sharedTo: platforms }
     });
 

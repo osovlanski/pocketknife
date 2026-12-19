@@ -32,7 +32,8 @@ export const jobsManifest: AgentMetadata = {
       action: 'extract-interview-questions',
       description: 'Extract interview questions from an image',
       parameters: [
-        { name: 'imageUrl', type: 'string', required: true, description: 'URL of the image containing questions' }
+        { name: 'imageMimeType', type: 'string', required: false, description: 'Image MIME type' },
+        { name: 'imageBase64', type: 'string', required: true, description: 'Base64-encoded image containing questions' }
       ],
       examples: ['Extract questions from this interview screenshot']
     }

@@ -1,3 +1,4 @@
+import { getRequestUser } from '../utils/controllerHelpers';
 import { Request, Response } from 'express';
 import problemSolvingService from '../services/problemSolving/problemSolvingService';
 import { getCompanyProfile, getAllCompanyNames } from '../data/companyMappings';
@@ -376,7 +377,7 @@ export async function saveSolvedProblem(req: Request, res: Response) {
     }
 
     // Get or create default user
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (!user) {
       return res.status(500).json({ error: 'Failed to get/create user' });
     }
@@ -462,7 +463,7 @@ export async function getSolvedProblems(req: Request, res: Response) {
       return res.status(503).json({ error: 'Database not available' });
     }
 
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (!user) {
       return res.status(500).json({ error: 'Failed to get user' });
     }
@@ -520,7 +521,7 @@ export async function getSolvedProblemCode(req: Request, res: Response) {
       return res.status(503).json({ error: 'Database not available' });
     }
 
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (!user) {
       return res.status(500).json({ error: 'Failed to get user' });
     }
@@ -642,7 +643,7 @@ Respond in this JSON format only:
     }
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -753,7 +754,7 @@ export async function getSuggestedProblems(req: Request, res: Response) {
       return res.status(503).json({ error: 'Database not available' });
     }
 
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (!user) {
       return res.status(500).json({ error: 'Failed to get user' });
     }

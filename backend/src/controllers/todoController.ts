@@ -7,18 +7,7 @@
 
 import { Request, Response } from 'express';
 import { todoAgent } from '../agents/ToDoAgent';
-import { databaseService } from '../services/core/databaseService';
-
-/**
- * Get the effective user ID (from request or default user)
- */
-const getEffectiveUserId = async (requestUserId?: string): Promise<string | null> => {
-  if (requestUserId && requestUserId !== 'default-user') {
-    return requestUserId;
-  }
-  const defaultUser = await databaseService.getDefaultUser();
-  return defaultUser?.id || null;
-};
+import { getEffectiveUserId } from '../utils/controllerHelpers';
 
 /**
  * Create a new task
@@ -26,7 +15,7 @@ const getEffectiveUserId = async (requestUserId?: string): Promise<string | null
 export const createTask = async (req: Request, res: Response) => {
   try {
     const { userId: requestUserId, ...taskData } = req.body;
-    const userId = await getEffectiveUserId(requestUserId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found. Please ensure database is configured.' });
@@ -56,7 +45,7 @@ export const updateTask = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { userId: requestUserId, ...taskData } = req.body;
-    const userId = await getEffectiveUserId(requestUserId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -86,7 +75,7 @@ export const updateTask = async (req: Request, res: Response) => {
 export const deleteTask = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -114,7 +103,7 @@ export const deleteTask = async (req: Request, res: Response) => {
  */
 export const getTasks = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -152,7 +141,7 @@ export const getTasks = async (req: Request, res: Response) => {
 export const completeTask = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -181,7 +170,7 @@ export const completeTask = async (req: Request, res: Response) => {
 export const uncompleteTask = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -209,7 +198,7 @@ export const uncompleteTask = async (req: Request, res: Response) => {
  */
 export const getDailyAgenda = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -239,7 +228,7 @@ export const getDailyAgenda = async (req: Request, res: Response) => {
  */
 export const syncCalendar = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -266,7 +255,7 @@ export const syncCalendar = async (req: Request, res: Response) => {
  */
 export const getSuggestedRoutines = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.query.userId as string);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -294,7 +283,7 @@ export const getSuggestedRoutines = async (req: Request, res: Response) => {
 export const approveRoutine = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -323,7 +312,7 @@ export const approveRoutine = async (req: Request, res: Response) => {
 export const dismissRoutine = async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -351,7 +340,7 @@ export const dismissRoutine = async (req: Request, res: Response) => {
  */
 export const learnPatterns = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });
@@ -378,7 +367,7 @@ export const learnPatterns = async (req: Request, res: Response) => {
  */
 export const importCalendarEvent = async (req: Request, res: Response) => {
   try {
-    const userId = await getEffectiveUserId(req.body.userId);
+    const userId = await getEffectiveUserId(req);
 
     if (!userId) {
       return res.status(400).json({ error: 'User not found' });

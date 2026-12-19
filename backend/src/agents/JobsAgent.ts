@@ -15,6 +15,8 @@ import { configService } from '../services/core/configService';
 import mockInterviewService, { InterviewQuestion, InterviewAnswer } from '../services/jobs/mockInterviewService';
 import systemDesignEvaluationService, { SystemDesignEvaluation, SystemDesignQuestion } from '../services/jobs/systemDesignEvaluationService';
 import { z } from 'zod';
+import jobSourceService from '../services/jobs/jobSourceService';
+import { jobWorkspaceService } from '../services/jobs/jobWorkspaceService';
 
 // Validation schemas for Jobs Agent actions
 const JobsSchemas = {
@@ -111,7 +113,9 @@ const JobsSchemas = {
 };
 
 interface JobsParams extends AgentParams {
-  action: 'save-job' | 'get-saved' | 'update-preferences' | 'extract-interview-questions' | 'generate-answer' | 'evaluate-answer' | 'get-example-questions' | 'get-popular-company-questions' | 'evaluate-system-design' | 'get-system-design-questions';
+  action: 'search' | 'save-job' | 'get-saved' | 'update-preferences' | 'extract-interview-questions' | 'generate-answer' | 'evaluate-answer' | 'get-example-questions' | 'get-popular-company-questions' | 'evaluate-system-design' | 'get-system-design-questions';
+  query?: string;
+  location?: string;
   jobData?: any;
   preferences?: {
     preferredLocations?: string[];
@@ -144,6 +148,7 @@ interface JobsParams extends AgentParams {
 }
 
 interface JobsResult {
+  jobs?: unknown[];
   savedJob?: any;
   savedJobs?: any[];
   preferences?: any;
@@ -187,6 +192,12 @@ export class JobsAgent extends AbstractAgent {
     const { action } = params;
 
     switch (action) {
+      case 'search': {
+        if (!params.userId || !params.query) return { success: false, error: 'User and query are required' };
+        const jobs = await jobSourceService.searchAllSources(params.query, { location: params.location });
+        await jobWorkspaceService.saveResults(params.userId, jobs, `Found ${jobs.length} listings`);
+        return { success: true, data: { jobs } };
+      }
       case 'save-job':
         return this.saveJob(params);
       case 'get-saved':

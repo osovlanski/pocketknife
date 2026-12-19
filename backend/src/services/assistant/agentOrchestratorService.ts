@@ -160,12 +160,12 @@ class AgentOrchestratorService {
     }
 
     try {
-      logger.agent(`Executing ${agentId}.${action}`, { params });
+      logger.agent(`Executing ${agentId}.${action}`, { parameterNames: Object.keys(params) });
 
       const result = await agent.execute({
+        ...params,
         action,
-        userId,
-        ...params
+        userId
       });
 
       logger.agent(`Completed ${agentId}.${action}`, { success: result.success });
@@ -236,7 +236,7 @@ class AgentOrchestratorService {
       onProgress?.(step);
     }
 
-    const allSucceeded = steps.every(s => s.status === 'completed' || s.status === 'skipped');
+    const allSucceeded = steps.every(s => s.status === 'completed');
     const duration = Date.now() - startTime;
 
     return {

@@ -17,7 +17,7 @@ export const todoManifest: AgentMetadata = {
       action: 'get-tasks',
       description: 'Get all tasks/todos',
       parameters: [
-        { name: 'status', type: 'string', required: false, description: 'Filter by status (pending, completed)' }
+        { name: 'filters', type: 'object', required: false, description: 'Optional status and category filters' }
       ],
       examples: ['Show my tasks', 'What do I need to do today?']
     },
@@ -25,10 +25,7 @@ export const todoManifest: AgentMetadata = {
       action: 'create-task',
       description: 'Create a new task',
       parameters: [
-        { name: 'title', type: 'string', required: true, description: 'Task title' },
-        { name: 'description', type: 'string', required: false, description: 'Task description' },
-        { name: 'dueDate', type: 'string', required: false, description: 'Due date' },
-        { name: 'priority', type: 'string', required: false, description: 'Priority level' }
+        { name: 'taskData', type: 'object', required: true, description: 'Task with title, optional description, dueDate and priority' }
       ],
       examples: ['Add a task to call the dentist', 'Remind me to buy groceries tomorrow']
     },

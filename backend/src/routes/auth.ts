@@ -5,8 +5,11 @@ import {
   initiateGoogleAuth,
   handleGoogleCallback,
   disconnectGoogle,
-  forceReauth
+  forceReauth,
+  logout
 } from '../controllers/authController';
+
+import { optionalAuth } from '../middleware/authMiddleware';
 
 const router = Router();
 
@@ -27,7 +30,8 @@ const authLimiter = rateLimit({
 router.use(authLimiter);
 
 // Get Google auth status
-router.get('/status', getGoogleAuthStatus);
+router.get('/status', optionalAuth, getGoogleAuthStatus);
+router.post('/logout', logout);
 
 // Initiate Google OAuth flow (redirects to Google)
 router.get('/google', initiateGoogleAuth);
@@ -67,7 +71,7 @@ router.get('/social/status', (_req: Request, res: Response) => {
 router.get('/debug/env-status', (_req: Request, res: Response) => {
   // Only show on development or with special header
   const isDev = process.env.NODE_ENV !== 'production';
-  const hasDebugHeader = _req.headers['x-debug-key'] === process.env.DEBUG_SECRET;
+  const hasDebugHeader = !!process.env.DEBUG_SECRET && _req.headers['x-debug-key'] === process.env.DEBUG_SECRET;
   
   if (!isDev && !hasDebugHeader) {
     return res.status(403).json({ error: 'Not available in production' });
@@ -104,7 +108,7 @@ router.get('/debug/env-status', (_req: Request, res: Response) => {
     amadeusApiKey: !!process.env.AMADEUS_API_KEY,
     amadeusApiSecret: !!process.env.AMADEUS_API_SECRET,
     adzunaAppId: !!process.env.ADZUNA_APP_ID,
-    adzunaApiKey: !!process.env.ADZUNA_API_KEY,
+    adzunaConfigured: !!(process.env.ADZUNA_APP_ID && process.env.ADZUNA_APP_KEY),
     
     // Metadata
     nodeEnv: process.env.NODE_ENV || 'development',

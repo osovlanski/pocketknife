@@ -197,11 +197,9 @@ jobs:
   # ============================================
   # Database Migrations
   # ============================================
-  # NOTE: Migrations run automatically in the Docker container on startup.
-  # See backend/Dockerfile CMD which runs: npx prisma migrate deploy
-  # 
-  # This eliminates the need for DATABASE_URL in GitHub secrets.
-  # If you prefer to run migrations in CI instead:
+  # Migrations are a separate reviewed release step, not container startup.
+  # Rehearse schema/history reconciliation on staging before configuring this job.
+  # If configuring migrations in CI after that release gate:
   # 1. Add DATABASE_URL to GitHub Secrets
   # 2. Uncomment the migrate job below
   #

@@ -363,7 +363,7 @@ const App: React.FC = () => {
 
   // Initialize Socket.io connection
   useEffect(() => {
-    const newSocket = io(SOCKET_URL);
+    const newSocket = io(SOCKET_URL, { withCredentials: true });
     setSocket(newSocket);
 
     // Listen for real-time job matches

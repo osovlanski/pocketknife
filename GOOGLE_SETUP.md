@@ -118,3 +118,24 @@ npm run dev
 
 
 
+
+## Application sessions (November 2026)
+
+Sign-in requires Google identity verification and a browser-bound OAuth state;
+email headers no longer sign a user in. Configure `ADMIN_EMAIL` before the first
+administrator signs in. New non-admin accounts require approval; existing user
+roles and status are retained.
+
+Use `backend/.env.example` for configuration names. Production needs a stable
+32+ character `ENCRYPTION_KEY`; `SESSION_SECRET` may be set separately, otherwise
+sessions use the encryption key. Preserve existing keys when updating a deployed
+instance. OAuth tokens are encrypted on new writes; existing plaintext rows are
+accepted until rewritten. No bulk migration runs automatically.
+
+Frontend API/socket clients send HttpOnly session cookies. Verify HTTPS,
+`FRONTEND_URL`, credentialed CORS and actual browser behavior on your hosting
+domains before deployment. Browsers that block unrelated-site cookies may need a
+shared parent domain or same-origin API proxy. Local development uses localhost.
+
+Automatic email schedules remain unavailable until durable processing claims are
+implemented. Manual processing remains available through the shared workflow.

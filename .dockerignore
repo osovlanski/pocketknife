@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/credentials
+backend/data
+**/logs
+**/coverage
+**/*.log
+graphify-out

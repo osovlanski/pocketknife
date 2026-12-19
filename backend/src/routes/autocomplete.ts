@@ -4,6 +4,7 @@
  * Provides search suggestions based on user history and cached popular searches.
  */
 
+import { executionContext } from '../services/core/executionContext';
 import { Router, Request, Response } from 'express';
 import { cacheService } from '../services/core/cacheService';
 import { configService } from '../services/core/configService';
@@ -102,7 +103,7 @@ router.post('/record', async (req: Request, res: Response) => {
  */
 async function getUserSearchHistory(agent: string, query: string, limit: number): Promise<string[]> {
   // Check cache first
-  const cacheKey = `${USER_HISTORY_PREFIX}${agent}`;
+  const cacheKey = `${USER_HISTORY_PREFIX}${executionContext.getStore()?.userId}:${agent}`;
   const cached = await cacheService.get<string[]>(cacheKey);
   
   if (cached) {
@@ -116,6 +117,7 @@ async function getUserSearchHistory(agent: string, query: string, limit: number)
       if (!prisma) return [];
       const activities = await prisma.activityLog.findMany({
         where: {
+          userId: executionContext.getStore()?.userId || '__unauthenticated__',
           agent: agent === 'all' ? undefined : agent,
           action: 'search'
         },
@@ -149,7 +151,7 @@ async function getUserSearchHistory(agent: string, query: string, limit: number)
  * Get popular searches from cache
  */
 async function getPopularSearches(agent: string, limit: number): Promise<string[]> {
-  const cacheKey = `${POPULAR_SEARCHES_KEY}:${agent}`;
+  const cacheKey = `${POPULAR_SEARCHES_KEY}:${executionContext.getStore()?.userId}:${agent}`;
   const cached = await cacheService.get<Array<{ query: string; count: number }>>(cacheKey);
 
   if (cached) {
@@ -172,7 +174,7 @@ async function getPopularSearches(agent: string, limit: number): Promise<string[
  * Update popular searches in cache
  */
 async function updatePopularSearches(query: string, agent: string): Promise<void> {
-  const cacheKey = `${POPULAR_SEARCHES_KEY}:${agent}`;
+  const cacheKey = `${POPULAR_SEARCHES_KEY}:${executionContext.getStore()?.userId}:${agent}`;
   const existing = await cacheService.get<Array<{ query: string; count: number }>>(cacheKey) || [];
 
   const idx = existing.findIndex(s => s.query === query);
@@ -197,12 +199,12 @@ async function recordSearchInDb(query: string, agent: string): Promise<void> {
     const prisma = getPrisma();
     if (!prisma) return;
     
-    const defaultUser = await databaseService.getDefaultUser();
+    const defaultUser = executionContext.getStore();
     
     if (defaultUser) {
       await prisma.activityLog.create({
         data: {
-          userId: defaultUser.id,
+          userId: defaultUser.userId,
           agent,
           action: 'search',
           details: query,

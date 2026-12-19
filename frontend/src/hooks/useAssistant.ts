@@ -107,6 +107,7 @@ export const useAssistant = (): UseAssistantReturn => {
   // Initialize socket connection for real-time updates
   useEffect(() => {
     socketRef.current = io(SOCKET_URL, {
+      withCredentials: true,
       transports: ['websocket', 'polling']
     });
 

@@ -191,7 +191,8 @@ describe('CookingService', () => {
         'invoice-123',
         new Date(),
         'Store',
-        []
+        [],
+        'user-123'
       );
       
       expect(result).toHaveProperty('processed');

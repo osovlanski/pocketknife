@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireAdmin } from '../middleware/authMiddleware';
 import { 
     classifyEmail, 
     processEmail, 
@@ -59,8 +60,8 @@ router.use('/problems', problemSolvingRoutes);
 
 // Configuration routes
 router.get('/config', configController.getConfig);
-router.get('/config/all', configController.getAllConfig);
-router.post('/config', configController.updateConfig);
+router.get('/config/all', requireAdmin, configController.getAllConfig);
+router.post('/config', requireAdmin, configController.updateConfig);
 
 // Auth routes (Google OAuth)
 router.use('/auth', authRoutes);

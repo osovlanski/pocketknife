@@ -1,3 +1,4 @@
+import { emitUserEvent } from '../../utils/userEvents';
 import axios from 'axios';
 import Anthropic from '@anthropic-ai/sdk';
 import { configService } from '../core/configService';
@@ -432,11 +433,11 @@ class LearningService {
     const allResources: LearningResource[] = [];
 
     if (io) {
-      io.emit('learning-log', {
+      emitUserEvent(io, 'learning-log', {
         message: `🔍 Searching for "${query}" across ${sources.length} sources...`,
         type: 'info'
       });
-      io.emit('log', {
+      emitUserEvent(io, 'log', {
         message: `🔍 Searching for "${query}" across ${sources.length} sources...`,
         type: 'info',
         agent: 'learning'
@@ -480,14 +481,14 @@ class LearningService {
         allResources.push(...result.value);
         if (io && result.value.length > 0) {
           const msg = `✅ Found ${result.value.length} resources from ${sourceNames[index] || `source ${index + 1}`}`;
-          io.emit('learning-log', { message: msg, type: 'success' });
-          io.emit('log', { message: msg, type: 'success', agent: 'learning' });
+          emitUserEvent(io, 'learning-log', { message: msg, type: 'success' });
+          emitUserEvent(io, 'log', { message: msg, type: 'success', agent: 'learning' });
         }
       } else {
         if (io) {
           const msg = `⚠️ ${sourceNames[index] || `Source ${index + 1}`} search failed`;
-          io.emit('learning-log', { message: msg, type: 'warning' });
-          io.emit('log', { message: msg, type: 'warning', agent: 'learning' });
+          emitUserEvent(io, 'learning-log', { message: msg, type: 'warning' });
+          emitUserEvent(io, 'log', { message: msg, type: 'warning', agent: 'learning' });
         }
       }
     });
@@ -515,8 +516,8 @@ class LearningService {
     
     if (io) {
       const msg = `✅ Found ${uniqueResources.length} unique learning resources`;
-      io.emit('learning-log', { message: msg, type: 'success' });
-      io.emit('log', { message: msg, type: 'success', agent: 'learning' });
+      emitUserEvent(io, 'learning-log', { message: msg, type: 'success' });
+      emitUserEvent(io, 'log', { message: msg, type: 'success', agent: 'learning' });
     }
 
     return uniqueResources;

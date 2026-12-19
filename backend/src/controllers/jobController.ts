@@ -1,3 +1,5 @@
+import { getRequestUser } from '../utils/controllerHelpers';
+import { emitUserEvent } from '../utils/userEvents';
 import { Request, Response } from 'express';
 import { configService } from '../services/core/configService';
 import cvAnalysisService from '../services/jobs/cvAnalysisService';
@@ -10,29 +12,19 @@ import processControlService from '../services/core/processControlService';
 import { databaseService } from '../services/core/databaseService';
 import jobApplicationService from '../services/jobs/jobApplicationService';
 import logger from '../utils/logger';
-import fs from 'fs';
-import path from 'path';
+import { jobWorkspaceService } from '../services/jobs/jobWorkspaceService';
 
 // Helper for consistent logging
 const emitLog = (io: any, message: string, type: 'info' | 'success' | 'warning' | 'error') => {
   if (io) {
-    io.emit('log', { message, type, agent: 'jobs' });
-    io.emit('job-log', { message, type }); // Keep legacy event for backward compatibility
+    emitUserEvent(io, 'log', { message, type, agent: 'jobs' });
+    emitUserEvent(io, 'job-log', { message, type }); // Keep legacy event for backward compatibility
   }
 };
 
-// Simple file-based storage for MVP
-const STORAGE_PATH = path.join(process.cwd(), 'data');
-const CV_DATA_FILE = path.join(STORAGE_PATH, 'cv-data.json');
-const JOB_LISTINGS_FILE = path.join(STORAGE_PATH, 'job-listings.json');
-
-// Ensure data directory exists
-if (!fs.existsSync(STORAGE_PATH)) {
-  fs.mkdirSync(STORAGE_PATH, { recursive: true });
-}
-
 export const uploadCV = async (req: Request, res: Response) => {
   try {
+    if (!getRequestUser(req)) return res.status(401).json({ error: 'Authentication required' });
     const { cvText } = req.body;
     
     if (!cvText) {
@@ -50,12 +42,12 @@ export const uploadCV = async (req: Request, res: Response) => {
     const preferences = cvAnalysisService.generateJobPreferences(cvData);
 
     // Save to file
-    fs.writeFileSync(CV_DATA_FILE, JSON.stringify({ cvData, preferences }, null, 2));
+    await jobWorkspaceService.saveCV(getRequestUser(req)!.id, cvData, preferences);
 
     emitLog(io, `✅ CV analyzed! Found ${cvData.skills.length} skills and ${cvData.experience.length} experience entries`, 'success');
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -84,11 +76,12 @@ export const uploadCV = async (req: Request, res: Response) => {
 
 export const getCVData = async (req: Request, res: Response) => {
   try {
-    if (!fs.existsSync(CV_DATA_FILE)) {
+    if (!getRequestUser(req)) return res.status(401).json({ error: 'Authentication required' });
+    const data = await jobWorkspaceService.getCV(getRequestUser(req)!.id);
+    if (!data) {
       return res.status(404).json({ error: 'No CV data found. Please upload a CV first.' });
     }
 
-    const data = JSON.parse(fs.readFileSync(CV_DATA_FILE, 'utf-8'));
     res.json(data);
   } catch (error: any) {
     logger.fail('Error getting CV data', { error: error.message });
@@ -98,6 +91,7 @@ export const getCVData = async (req: Request, res: Response) => {
 
 export const searchJobs = async (req: Request, res: Response) => {
   try {
+    if (!getRequestUser(req)) return res.status(401).json({ error: 'Authentication required' });
     const { query, location, remoteOnly, companySize, companySizes, industry, industries, salaryMin, salaryMax, experienceLevel, jobType } = req.body;
     const io = req.app.get('io');
 
@@ -107,13 +101,12 @@ export const searchJobs = async (req: Request, res: Response) => {
     emitLog(io, '🔍 Starting job search...', 'info');
     
     // Get CV data
-    const cvDataPath = path.join(__dirname, '../../data/cv-data.json');
-    if (!fs.existsSync(cvDataPath)) {
+    const fileContent = await jobWorkspaceService.getCV(getRequestUser(req)!.id);
+    if (!fileContent) {
       return res.status(400).json({ error: 'Please upload your CV first' });
     }
 
     // CV file contains { cvData, preferences } - extract the actual cvData
-    const fileContent = JSON.parse(fs.readFileSync(cvDataPath, 'utf-8'));
     const cvData = fileContent.cvData || fileContent; // Handle both new and old format
     
     // Debug: Log CV skills for verification
@@ -265,12 +258,10 @@ export const searchJobs = async (req: Request, res: Response) => {
     const goodMatches = matchedJobs.filter(j => j.matchScore >= preferences.notificationThreshold);
     
     // Save results
-    fs.writeFileSync(JOB_LISTINGS_FILE, JSON.stringify(matchedJobs, null, 2));
 
     // Generate summary report
     const summary = jobSourceService.generateJobSummary(matchedJobs, cvData);
-    const summaryFile = path.join(STORAGE_PATH, 'job-summary.md');
-    fs.writeFileSync(summaryFile, summary);
+    await jobWorkspaceService.saveResults(getRequestUser(req)!.id, matchedJobs, summary);
 
     // Detailed results logging
     emitLog(io, '✅ AI Matching Complete!', 'success');
@@ -279,14 +270,14 @@ export const searchJobs = async (req: Request, res: Response) => {
     emitLog(io, `  🟡 Medium Match (60-79%): ${mediumMatch} jobs`, 'info');
     emitLog(io, `  🔴 Low Match (<60%): ${lowMatch} jobs`, 'info');
     emitLog(io, `✨ ${goodMatches.length} jobs meet your ${preferences.notificationThreshold}% threshold`, 'success');
-    emitLog(io, `📋 Summary report: ${path.basename(summaryFile)}`, 'info');
+    emitLog(io, '📋 Summary saved to your account', 'info');
 
     // Check if process was stopped
     const wasStopped = processControlService.shouldStop('jobs');
     processControlService.completeProcess('jobs', wasStopped);
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -310,7 +301,6 @@ export const searchJobs = async (req: Request, res: Response) => {
       stopped: wasStopped,
       jobs: matchedJobs,
       summary,
-      summaryFile,
       stats: {
         total: jobs.length,
         matched: goodMatches.length,
@@ -325,44 +315,25 @@ export const searchJobs = async (req: Request, res: Response) => {
     
     logger.fail('Error searching jobs', { error: error.message });
     res.status(500).json({ error: error.message });
-  }
+  } finally { processControlService.completeProcess('jobs', processControlService.shouldStop('jobs')); }
 };
 
 export const getJobListings = async (req: Request, res: Response) => {
   try {
-    if (!fs.existsSync(JOB_LISTINGS_FILE)) {
-      return res.json({ jobs: [] });
-    }
-
-    const jobs = JSON.parse(fs.readFileSync(JOB_LISTINGS_FILE, 'utf-8'));
-    res.json({ jobs });
-  } catch (error: any) {
-    logger.fail('Error getting job listings', { error: error.message });
-    res.status(500).json({ error: error.message });
-  }
+    const user = getRequestUser(req);
+    if (!user) return res.status(401).json({ error: 'Authentication required' });
+    res.json({ jobs: await jobWorkspaceService.getListings(user.id) });
+  } catch (error) { res.status(500).json({ error: (error as Error).message }); }
 };
 
 export const updateJobPreferences = async (req: Request, res: Response) => {
   try {
-    const { preferences } = req.body;
-    
-    if (!fs.existsSync(CV_DATA_FILE)) {
-      return res.status(400).json({ error: 'Please upload your CV first' });
-    }
-
-    const data = JSON.parse(fs.readFileSync(CV_DATA_FILE, 'utf-8'));
-    data.preferences = { ...data.preferences, ...preferences };
-    
-    fs.writeFileSync(CV_DATA_FILE, JSON.stringify(data, null, 2));
-
-    res.json({
-      message: 'Preferences updated successfully',
-      preferences: data.preferences
-    });
-  } catch (error: any) {
-    logger.fail('Error updating preferences', { error: error.message });
-    res.status(500).json({ error: error.message });
-  }
+    const user = getRequestUser(req);
+    if (!user) return res.status(401).json({ error: 'Authentication required' });
+    const preferences = await jobWorkspaceService.updatePreferences(user.id, req.body.preferences);
+    if (!preferences) return res.status(400).json({ error: 'Please upload your CV first' });
+    res.json({ message: 'Preferences updated successfully', preferences });
+  } catch (error) { res.status(500).json({ error: (error as Error).message }); }
 };
 
 /**
@@ -408,15 +379,16 @@ export const aiSearch = async (req: Request, res: Response) => {
  */
 export const getCareerPath = async (req: Request, res: Response) => {
   try {
+    if (!getRequestUser(req)) return res.status(401).json({ error: 'Authentication required' });
     const io = req.app.get('io');
 
     // Load CV data
-    if (!fs.existsSync(CV_DATA_FILE)) {
+    const data = await jobWorkspaceService.getCV(getRequestUser(req)!.id);
+    if (!data) {
       return res.status(400).json({ error: 'Please upload your CV first' });
     }
 
-    const fileContent = JSON.parse(fs.readFileSync(CV_DATA_FILE, 'utf-8'));
-    const cvData = fileContent.cvData || fileContent;
+    const cvData = data.cvData;
 
     emitLog(io, '🎯 Analyzing your career path...', 'info');
 
@@ -439,6 +411,7 @@ export const getCareerPath = async (req: Request, res: Response) => {
  */
 export const searchIsraeliJobs = async (req: Request, res: Response) => {
   try {
+    if (!getRequestUser(req)) return res.status(401).json({ error: 'Authentication required' });
     const { query } = req.body;
     const io = req.app.get('io');
 
@@ -450,8 +423,8 @@ export const searchIsraeliJobs = async (req: Request, res: Response) => {
 
     // Get CV data for matching if available
     let matchedJobs: any[] = jobs;
-    if (fs.existsSync(CV_DATA_FILE)) {
-      const fileContent = JSON.parse(fs.readFileSync(CV_DATA_FILE, 'utf-8'));
+    const fileContent = await jobWorkspaceService.getCV(getRequestUser(req)!.id);
+    if (fileContent) {
       const cvData = fileContent.cvData || fileContent;
       
       emitLog(io, '🤖 Matching jobs with your CV...', 'info');
@@ -583,7 +556,7 @@ export const searchCompany = async (req: Request, res: Response) => {
     }
 
     // Log activity
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -816,18 +789,18 @@ export const getTrendingCompanies = async (req: Request, res: Response) => {
 
 export const generateJobApplication = async (req: Request, res: Response) => {
   try {
+    if (!getRequestUser(req)) return res.status(401).json({ error: 'Authentication required' });
     const { jobData, tone, additionalContext } = req.body;
 
     if (!jobData) {
       return res.status(400).json({ error: 'jobData is required' });
     }
 
-    const cvDataPath = path.join(__dirname, '../../data/cv-data.json');
-    if (!fs.existsSync(cvDataPath)) {
+    const fileContent = await jobWorkspaceService.getCV(getRequestUser(req)!.id);
+    if (!fileContent) {
       return res.status(400).json({ error: 'Please upload your CV first' });
     }
 
-    const fileContent = JSON.parse(fs.readFileSync(cvDataPath, 'utf-8'));
     const cvData = fileContent.cvData || fileContent;
 
     const applicationPackage = await jobApplicationService.generateApplicationPackage(
@@ -851,7 +824,7 @@ export const trackJobApplication = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'jobId is required' });
     }
 
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (!user) {
       return res.status(400).json({ error: 'No user found' });
     }
@@ -899,7 +872,7 @@ export const trackJobApplication = async (req: Request, res: Response) => {
 
 export const getJobApplications = async (req: Request, res: Response) => {
   try {
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (!user) {
       return res.status(400).json({ error: 'No user found' });
     }

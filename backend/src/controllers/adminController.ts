@@ -613,7 +613,8 @@ export const initializeAdmin = async (req: Request, res: Response) => {
       return res.status(503).json({ error: 'Database not available' });
     }
 
-    const adminEmail = (process.env.ADMIN_EMAIL || 'itayosov@gmail.com').toLowerCase();
+    const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
+    if (!adminEmail) return res.status(503).json({ error: 'ADMIN_EMAIL must be configured' });
     logger.init('initializeAdmin: Looking for admin', { adminEmail });
 
     // Check if this user already exists

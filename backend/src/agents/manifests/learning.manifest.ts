@@ -18,12 +18,13 @@ export const learningManifest: AgentMetadata = {
       description: 'Search for learning resources and tutorials',
       parameters: [
         { name: 'query', type: 'string', required: true, description: 'Learning topic' },
-        { name: 'type', type: 'string', required: false, description: 'Resource type (tutorial, course, article)' }
+        { name: 'sources', type: 'array', required: false, description: 'Content sources to search' },
+        { name: 'timeRange', type: 'string', required: false, description: 'day, week, month or year' }
       ],
       examples: ['Find tutorials on React', 'Search for machine learning courses']
     },
     {
-      action: 'get-saved',
+      action: 'get-history',
       description: 'Get saved learning resources',
       parameters: [],
       examples: ['Show my saved learning resources']

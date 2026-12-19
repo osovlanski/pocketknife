@@ -210,18 +210,19 @@ describe('DIY Agent', () => {
       });
 
       const result = await agent.execute({
-        action: 'get-project',
+        action: 'get-project', userId: 'user-123',
         projectId: 'project-1'
       });
 
       expect(result.success).toBe(true);
+      expect(mockDiyService.getProject).toHaveBeenCalledWith('project-1', 'user-123');
     });
 
     it('should return error when project not found', async () => {
       mockDiyService.getProject.mockResolvedValue(null);
 
       const result = await agent.execute({
-        action: 'get-project',
+        action: 'get-project', userId: 'user-123',
         projectId: 'nonexistent'
       });
 
@@ -230,7 +231,7 @@ describe('DIY Agent', () => {
 
     it('should fail without projectId', async () => {
       const result = await agent.execute({
-        action: 'get-project'
+        action: 'get-project', userId: 'user-123'
       });
 
       expect(result.success).toBe(false);
@@ -306,7 +307,7 @@ describe('DIY Agent', () => {
   describe('update-status action', () => {
     it('should update project status', async () => {
       const result = await agent.execute({
-        action: 'update-status',
+        action: 'update-status', userId: 'user-123',
         projectId: 'project-1',
         status: 'in_progress'
       });
@@ -317,7 +318,7 @@ describe('DIY Agent', () => {
 
     it('should fail without projectId', async () => {
       const result = await agent.execute({
-        action: 'update-status',
+        action: 'update-status', userId: 'user-123',
         status: 'in_progress'
       });
 
@@ -327,7 +328,7 @@ describe('DIY Agent', () => {
 
     it('should fail without status', async () => {
       const result = await agent.execute({
-        action: 'update-status',
+        action: 'update-status', userId: 'user-123',
         projectId: 'project-1'
       });
 

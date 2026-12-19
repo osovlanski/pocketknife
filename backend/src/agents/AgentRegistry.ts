@@ -31,7 +31,7 @@ class AgentRegistry {
     // Handle stop requests from frontend
     io.on('connection', (socket) => {
       socket.on('stop-agent', (data: { agentId: AgentId }) => {
-        this.stopAgent(data.agentId);
+        this.stopAgent(data.agentId, socket.data.userId);
       });
       
       socket.on('get-agents-status', () => {
@@ -98,10 +98,10 @@ class AgentRegistry {
   /**
    * Stop a specific agent
    */
-  stopAgent(id: AgentId): boolean {
+  stopAgent(id: AgentId, userId?: string): boolean {
     const agent = this.agents.get(id);
     
-    if (agent) {
+    if (agent && userId && agent.ownsExecution(userId)) {
       agent.stop();
       return true;
     }
@@ -112,9 +112,9 @@ class AgentRegistry {
   /**
    * Stop all running agents
    */
-  stopAll(): void {
+  stopAll(userId?: string): void {
     for (const agent of this.agents.values()) {
-      if (agent.isRunning()) {
+      if (agent.isRunning() && (!userId || agent.ownsExecution(userId))) {
         agent.stop();
       }
     }

@@ -3,7 +3,7 @@ import { getStoredEmail } from './authApi';
 import { API_BASE_URL } from '../config';
 
 // Create axios instance - dynamically adds auth header on each request
-const adminApi = axios.create({
+const adminApi = axios.create({ withCredentials: true,
   baseURL: API_BASE_URL
 });
 

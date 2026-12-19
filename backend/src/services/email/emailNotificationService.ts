@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import { executionContext } from '../core/executionContext';
 
 interface Email {
   id: string;
@@ -77,7 +78,7 @@ class EmailNotificationService {
 
     const mailOptions = {
       from: process.env.GMAIL_USER_EMAIL || 'noreply@gmail-agent.com',
-      to: process.env.ALERT_EMAIL || process.env.GMAIL_USER_EMAIL,
+      to: executionContext.getStore()?.userEmail || process.env.ALERT_EMAIL || process.env.GMAIL_USER_EMAIL,
       subject: '🎯 New Job Opportunity Detected!',
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -137,7 +138,7 @@ class EmailNotificationService {
 
     const mailOptions = {
       from: process.env.GMAIL_USER_EMAIL || 'noreply@gmail-agent.com',
-      to: process.env.ALERT_EMAIL || process.env.GMAIL_USER_EMAIL,
+      to: executionContext.getStore()?.userEmail || process.env.ALERT_EMAIL || process.env.GMAIL_USER_EMAIL,
       subject: '📄 New Invoice Saved',
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -183,7 +184,7 @@ class EmailNotificationService {
 
     const mailOptions = {
       from: process.env.GMAIL_USER_EMAIL || 'noreply@gmail-agent.com',
-      to: process.env.ALERT_EMAIL || process.env.GMAIL_USER_EMAIL,
+      to: executionContext.getStore()?.userEmail || process.env.ALERT_EMAIL || process.env.GMAIL_USER_EMAIL,
       subject: '📊 Gmail Agent Daily Summary',
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">

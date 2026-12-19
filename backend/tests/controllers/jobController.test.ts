@@ -7,26 +7,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Request, Response } from 'express';
 
-// Mock fs before importing controller
-vi.mock('fs', () => {
-  const mockExistsSync = vi.fn().mockReturnValue(true);
-  const mockReadFileSync = vi.fn().mockReturnValue('{}');
-  const mockWriteFileSync = vi.fn();
-  const mockMkdirSync = vi.fn();
-  
-  return {
-    default: {
-      existsSync: mockExistsSync,
-      readFileSync: mockReadFileSync,
-      writeFileSync: mockWriteFileSync,
-      mkdirSync: mockMkdirSync
-    },
-    existsSync: mockExistsSync,
-    readFileSync: mockReadFileSync,
-    writeFileSync: mockWriteFileSync,
-    mkdirSync: mockMkdirSync
-  };
-});
+const { mockWorkspace } = vi.hoisted(() => ({ mockWorkspace: {
+  getCV: vi.fn(), saveCV: vi.fn(), getListings: vi.fn(), saveResults: vi.fn(), updatePreferences: vi.fn()
+} }));
+vi.mock('../../src/services/jobs/jobWorkspaceService', () => ({ jobWorkspaceService: mockWorkspace }));
 
 // Mock dependencies
 vi.mock('../../src/services/jobs/cvAnalysisService', () => ({
@@ -48,6 +32,7 @@ vi.mock('../../src/services/jobs/jobSourceService', () => ({
     searchJobs: vi.fn().mockResolvedValue([
       { id: 'job-1', title: 'Developer', company: 'Tech Co' }
     ]),
+    generateJobSummary: vi.fn().mockReturnValue('Private summary'),
     searchAllSources: vi.fn().mockResolvedValue([
       { id: 'job-1', title: 'Developer', company: 'Tech Co' }
     ])
@@ -94,6 +79,7 @@ vi.mock('../../src/services/jobs/israeliJobsService', () => ({
 
 vi.mock('../../src/services/jobs/jobMatchingService', () => ({
   default: {
+    matchMultipleJobs: vi.fn().mockResolvedValue([{ id: 'job-1', matchScore: 85 }]),
     matchJobs: vi.fn().mockResolvedValue([
       { job: { id: 'job-1', title: 'Developer' }, score: 85 }
     ])
@@ -125,6 +111,7 @@ vi.mock('../../src/services/core/processControlService', () => ({
   default: {
     isRunning: vi.fn().mockReturnValue(false),
     start: vi.fn(),
+    startProcess: vi.fn(),
     stop: vi.fn(),
     completeProcess: vi.fn(),
     shouldStop: vi.fn().mockReturnValue(false)
@@ -141,6 +128,7 @@ vi.mock('../../src/services/core/databaseService', () => ({
 vi.mock('../../src/utils/logger', () => ({
   default: {
     start: vi.fn(),
+    startProcess: vi.fn(),
     success: vi.fn(),
     fail: vi.fn(),
     info: vi.fn(),
@@ -161,6 +149,18 @@ describe('Job Controller', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.clearAllMocks();
+    mockWorkspace.getCV.mockResolvedValue({ cvData: { skills: ['TypeScript'], experience: [], education: [], desiredRoles: [] }, preferences: { notificationThreshold: 75 } });
+    mockWorkspace.getListings.mockResolvedValue([]);
+    mockWorkspace.saveCV.mockResolvedValue(undefined);
+    mockWorkspace.saveResults.mockResolvedValue(undefined);
+    mockWorkspace.updatePreferences.mockResolvedValue({});
+    const { default: cvService } = await import('../../src/services/jobs/cvAnalysisService');
+    (cvService.generateJobPreferences as any).mockReturnValue({ roles: ['Developer'], titles: [], keywords: [], locations: [], currency: 'USD', remoteOk: true, notificationThreshold: 75 });
+    const { default: sources } = await import('../../src/services/jobs/jobSourceService');
+    (sources.searchAllSources as any).mockResolvedValue([{ id: 'job-1', title: 'Developer', company: 'Tech Co', source: 'fixture' }]);
+    (sources.generateJobSummary as any).mockReturnValue('Private summary');
+    const { default: matching } = await import('../../src/services/jobs/jobMatchingService');
+    (matching.matchMultipleJobs as any).mockResolvedValue([{ id: 'job-1', matchScore: 85 }]);
     
     mockJson = vi.fn();
     mockStatus = vi.fn().mockReturnValue({ json: mockJson });
@@ -169,6 +169,7 @@ describe('Job Controller', () => {
       status: mockStatus
     };
     mockReq = {
+      ...({ userId: 'user-123', userEmail: 'user@example.test', isAuthenticated: true }),
       body: {},
       params: {},
       query: {},
@@ -184,9 +185,6 @@ describe('Job Controller', () => {
 
   describe('uploadCV', () => {
     it('should analyze CV successfully', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(true);
-      (fs.default.writeFileSync as any).mockImplementation(() => {});
       
       const { uploadCV } = await import('../../src/controllers/jobController');
       
@@ -228,13 +226,8 @@ describe('Job Controller', () => {
   });
 
   describe('getCVData', () => {
-    it('should return CV data when file exists', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(true);
-      (fs.default.readFileSync as any).mockReturnValue(JSON.stringify({
-        cvData: { skills: ['JavaScript'] },
-        preferences: { roles: ['Developer'] }
-      }));
+    it('should return the authenticated user CV', async () => {
+
       
       const { getCVData } = await import('../../src/controllers/jobController');
 
@@ -244,8 +237,7 @@ describe('Job Controller', () => {
     });
 
     it('should return 404 when CV data not found', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(false);
+      mockWorkspace.getCV.mockResolvedValue(null);
       
       const { getCVData } = await import('../../src/controllers/jobController');
 
@@ -257,9 +249,6 @@ describe('Job Controller', () => {
 
   describe('searchJobs', () => {
     it('should search jobs successfully', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(true);
-      (fs.default.writeFileSync as any).mockImplementation(() => {});
       
       const { searchJobs } = await import('../../src/controllers/jobController');
       
@@ -270,13 +259,13 @@ describe('Job Controller', () => {
 
       await searchJobs(mockReq as Request, mockRes as Response);
 
+      expect(mockJson.mock.calls[0][0]?.error || '').toBe('');
+      expect(mockStatus).not.toHaveBeenCalledWith(500);
+      expect(mockWorkspace.saveResults).toHaveBeenCalledWith('user-123', expect.any(Array), 'Private summary');
       expect(mockJson).toHaveBeenCalled();
     });
 
     it('should handle search with filters', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(true);
-      (fs.default.writeFileSync as any).mockImplementation(() => {});
       
       const { searchJobs } = await import('../../src/controllers/jobController');
       
@@ -290,17 +279,16 @@ describe('Job Controller', () => {
 
       await searchJobs(mockReq as Request, mockRes as Response);
 
+      expect(mockJson.mock.calls[0][0]?.error || '').toBe('');
+      expect(mockStatus).not.toHaveBeenCalledWith(500);
+      expect(mockWorkspace.saveResults).toHaveBeenCalledWith('user-123', expect.any(Array), 'Private summary');
       expect(mockJson).toHaveBeenCalled();
     });
   });
 
   describe('getJobListings', () => {
-    it('should return job listings when file exists', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(true);
-      (fs.default.readFileSync as any).mockReturnValue(JSON.stringify({
-        jobs: [{ id: 'job-1', title: 'Developer' }]
-      }));
+    it('should return the authenticated user listings', async () => {
+
       
       const { getJobListings } = await import('../../src/controllers/jobController');
 
@@ -309,9 +297,7 @@ describe('Job Controller', () => {
       expect(mockJson).toHaveBeenCalled();
     });
 
-    it('should return empty array when no job listings file exists', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(false);
+    it('should return empty array when no saved listings exist', async () => {
       
       const { getJobListings } = await import('../../src/controllers/jobController');
 
@@ -348,13 +334,7 @@ describe('Job Controller', () => {
 
   describe('updateJobPreferences', () => {
     it('should update preferences successfully', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(true);
-      (fs.default.readFileSync as any).mockReturnValue(JSON.stringify({
-        cvData: { skills: ['JavaScript'] },
-        preferences: { roles: ['Developer'] }
-      }));
-      (fs.default.writeFileSync as any).mockImplementation(() => {});
+
       
       const { updateJobPreferences } = await import('../../src/controllers/jobController');
       
@@ -369,8 +349,7 @@ describe('Job Controller', () => {
     });
 
     it('should return 400 when no CV data exists', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(false);
+      mockWorkspace.updatePreferences.mockResolvedValue(null);
       
       const { updateJobPreferences } = await import('../../src/controllers/jobController');
       
@@ -384,8 +363,6 @@ describe('Job Controller', () => {
 
   describe('searchIsraeliJobs', () => {
     it('should search Israeli jobs successfully', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(false); // No CV file
       
       const { searchIsraeliJobs } = await import('../../src/controllers/jobController');
       
@@ -400,8 +377,6 @@ describe('Job Controller', () => {
     });
 
     it('should handle search without query', async () => {
-      const fs = await import('fs');
-      (fs.default.existsSync as any).mockReturnValue(false);
       
       const { searchIsraeliJobs } = await import('../../src/controllers/jobController');
       

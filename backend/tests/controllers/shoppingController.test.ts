@@ -55,6 +55,7 @@ describe('Shopping Controller', () => {
       status: mockStatus
     };
     mockReq = {
+      ...({ userId: 'user-123', userEmail: 'user@example.test', isAuthenticated: true }),
       body: {},
       params: {},
       query: {},
@@ -90,6 +91,7 @@ describe('Shopping Controller', () => {
     it('should return 400 when user not found', async () => {
       const { databaseService } = await import('../../src/services/core/databaseService');
       (databaseService.getDefaultUser as any).mockResolvedValue(null);
+      Object.assign(mockReq, { isAuthenticated: false });
 
       const { searchProducts } = await import('../../src/controllers/shoppingController');
       
@@ -140,6 +142,7 @@ describe('Shopping Controller', () => {
     it('should return 400 when user not found', async () => {
       const { databaseService } = await import('../../src/services/core/databaseService');
       (databaseService.getDefaultUser as any).mockResolvedValue(null);
+      Object.assign(mockReq, { isAuthenticated: false });
 
       const { searchByHobby } = await import('../../src/controllers/shoppingController');
       
@@ -215,6 +218,7 @@ describe('Shopping Controller', () => {
     it('should return 400 when user not found', async () => {
       const { databaseService } = await import('../../src/services/core/databaseService');
       (databaseService.getDefaultUser as any).mockResolvedValue(null);
+      Object.assign(mockReq, { isAuthenticated: false });
 
       const { saveProduct } = await import('../../src/controllers/shoppingController');
       

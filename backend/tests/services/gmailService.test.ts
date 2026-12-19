@@ -97,14 +97,9 @@ describe('Gmail Service', () => {
   });
 
   describe('getUnprocessedEmails', () => {
-    it('should return mock emails when not authenticated', async () => {
+    it('should reject when not authenticated', async () => {
       mockGoogleAuthService.isAuthenticated.mockReturnValue(false);
-      
-      await gmailService.initialize();
-      
-      const emails = await gmailService.getUnprocessedEmails();
-      
-      expect(Array.isArray(emails)).toBe(true);
+      await expect(gmailService.getUnprocessedEmails()).rejects.toThrow('authentication required');
     });
 
     it('should return emails when authenticated', async () => {
@@ -141,16 +136,10 @@ describe('Gmail Service', () => {
       expect(Array.isArray(emails)).toBe(true);
     });
 
-    it('should handle API errors and return mock emails', async () => {
+    it('should propagate API errors', async () => {
       mockGoogleAuthService.isAuthenticated.mockReturnValue(true);
       mockGoogleAuthService.getValidClient.mockRejectedValue(new Error('Auth error'));
-      
-      await gmailService.initialize();
-      
-      const emails = await gmailService.getUnprocessedEmails();
-      
-      // Should return mock emails when real API fails
-      expect(Array.isArray(emails)).toBe(true);
+      await expect(gmailService.getUnprocessedEmails()).rejects.toThrow('Auth error');
     });
   });
 
@@ -210,14 +199,14 @@ describe('Gmail Service', () => {
       await expect(gmailService.addLabel('msg-1', 'Important')).resolves.not.toThrow();
     });
 
-    it('should handle label errors gracefully', async () => {
+    it('should propagate label failures', async () => {
       mockGoogleAuthService.isAuthenticated.mockReturnValue(true);
       mockGoogleAuthService.getValidClient.mockRejectedValue(new Error('Auth error'));
       
       await gmailService.initialize();
       
       // Should not throw, but log error
-      await expect(gmailService.addLabel('msg-1', 'Label')).resolves.not.toThrow();
+      await expect(gmailService.addLabel('msg-1', 'Label')).rejects.toThrow('Auth error');
     });
   });
 

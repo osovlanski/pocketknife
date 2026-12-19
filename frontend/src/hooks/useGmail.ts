@@ -45,6 +45,7 @@ export interface UseGmailReturn {
   handleTestNotification: () => Promise<void>;
   handleGoogleLogin: () => void;
   setConfig: React.Dispatch<React.SetStateAction<GmailConfig>>;
+  updateNotificationMethod: (method: string) => Promise<void>;
 }
 
 export const useGmail = (): UseGmailReturn => {
@@ -75,6 +76,10 @@ export const useGmail = (): UseGmailReturn => {
       setIsAuthenticated(data.authenticated);
       setAuthUrl(authApi.getGoogleAuthUrl());
       setUserEmail(data.email || null);
+      if (data.authenticated) {
+        const preferences = await authApi.getPreferences();
+        if (preferences) setConfig(prev => ({ ...prev, notificationMethod: preferences.notificationMethod }));
+      }
     } catch (error) {
       logger.error('Failed to check auth status', { error });
       setIsAuthenticated(false);
@@ -109,7 +114,7 @@ export const useGmail = (): UseGmailReturn => {
 
   // Connect to Socket.io for real-time stats updates
   useEffect(() => {
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { withCredentials: true });
     
     socketRef.current.on('log', (data: { message: string; type: string; details?: any }) => {
       if (data.details) {
@@ -167,13 +172,15 @@ export const useGmail = (): UseGmailReturn => {
     }
   }, []);
 
+  const updateNotificationMethod = useCallback(async (notificationMethod: string) => {
+    const result = await authApi.updatePreferences({ notificationMethod });
+    if (!result.success) throw new Error(result.error || 'Could not save notification preference');
+    setConfig(prev => ({ ...prev, notificationMethod }));
+  }, []);
+
   const handleGoogleLogin = useCallback(() => {
-    if (authUrl) {
-      window.location.href = authUrl;
-    } else {
-      window.location.href = `${API_BASE_URL}/auth/google`;
-    }
-  }, [authUrl]);
+    window.location.href = `${API_BASE_URL}/auth/google`;
+  }, []);
 
   return {
     stats,
@@ -187,6 +194,7 @@ export const useGmail = (): UseGmailReturn => {
     handleStop,
     handleTestNotification,
     handleGoogleLogin,
+    updateNotificationMethod,
     setConfig
   };
 };

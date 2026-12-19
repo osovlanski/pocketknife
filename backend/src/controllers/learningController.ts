@@ -1,3 +1,4 @@
+import { getRequestUser } from '../utils/controllerHelpers';
 import { Request, Response } from 'express';
 import learningService from '../services/learning/learningService';
 import { databaseService } from '../services/core/databaseService';
@@ -39,7 +40,7 @@ export async function searchLearningResources(req: Request, res: Response) {
     }, io);
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -81,7 +82,7 @@ export async function summarizeArticle(req: Request, res: Response) {
     const summary = await learningService.summarizeArticle(url, title || 'Article');
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -166,7 +167,7 @@ export async function generateTopicSummary(req: Request, res: Response) {
     logger.info(`📚 Generating topic summary for: "${topic}"`);    const summary = await learningService.generateTopicSummary(topic);
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,

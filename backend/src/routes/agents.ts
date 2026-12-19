@@ -8,6 +8,7 @@
 import { Router, Request, Response } from 'express';
 import { agentRegistry, AgentId } from '../agents';
 import { databaseService } from '../services/core/databaseService';
+import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { telemetryService } from '../utils/telemetry';
 
 const router = Router();
@@ -94,13 +95,9 @@ router.post('/:agentId/execute', async (req: Request, res: Response) => {
   }
   
   try {
-    // Get default user if userId not provided
-    let userId = req.body.userId;
-    if (!userId && databaseService.isConfigured()) {
-      const user = await databaseService.getDefaultUser();
-      userId = user?.id;
-    }
-    
+    const userId = (req as AuthenticatedRequest).userId;
+    if (!userId) return res.status(401).json({ success: false, error: 'Authentication required' });
+
     const result = await agent.execute({
       ...req.body,
       userId
@@ -121,7 +118,7 @@ router.post('/:agentId/execute', async (req: Request, res: Response) => {
  */
 router.post('/:agentId/stop', (req: Request, res: Response) => {
   const agentId = req.params.agentId as AgentId;
-  const stopped = agentRegistry.stopAgent(agentId);
+  const stopped = agentRegistry.stopAgent(agentId, (req as AuthenticatedRequest).userId);
   
   if (stopped) {
     res.json({
@@ -141,7 +138,7 @@ router.post('/:agentId/stop', (req: Request, res: Response) => {
  * Stop all running agents
  */
 router.post('/stop-all', (req: Request, res: Response) => {
-  agentRegistry.stopAll();
+  agentRegistry.stopAll((req as AuthenticatedRequest).userId);
   res.json({
     success: true,
     message: 'Stop signal sent to all running agents'
@@ -164,17 +161,11 @@ router.get('/:agentId/history', async (req: Request, res: Response) => {
   }
   
   try {
-    // Get default user
-    const user = await databaseService.getDefaultUser();
-    if (!user) {
-      return res.json({
-        success: true,
-        history: []
-      });
-    }
-    
+    const userId = (req as AuthenticatedRequest).userId;
+    if (!userId) return res.status(401).json({ success: false, error: 'Authentication required' });
+
     const limit = parseInt(req.query.limit as string) || 50;
-    const history = await agent.getUserHistory(user.id, limit);
+    const history = await agent.getUserHistory(userId, limit);
     
     res.json({
       success: true,

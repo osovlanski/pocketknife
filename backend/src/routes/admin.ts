@@ -15,7 +15,7 @@ const router = Router();
 // =============================================================================
 
 // Initialize admin (one-time setup)
-router.post('/initialize', adminController.initializeAdmin);
+router.post('/initialize', authenticate, requireSuperAdmin, adminController.initializeAdmin);
 
 // =============================================================================
 // AUTHENTICATED ROUTES

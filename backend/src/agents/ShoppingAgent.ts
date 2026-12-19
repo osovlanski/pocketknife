@@ -433,7 +433,7 @@ Respond ONLY with valid JSON:
 
     try {
       await prisma.product.update({
-        where: { id: productId },
+        where: { id: productId, userId },
         data: { isSaved: true }
       });
 
@@ -458,7 +458,7 @@ Respond ONLY with valid JSON:
 
     try {
       await prisma.product.update({
-        where: { id: productId },
+        where: { id: productId, userId },
         data: { isSaved: false }
       });
 
@@ -505,7 +505,7 @@ Respond ONLY with valid JSON:
     if (!prisma) return { success: false, error: 'Database not available' };
 
     try {
-      const product = await prisma.product.findUnique({ where: { id: productId } });
+      const product = await prisma.product.findUnique({ where: { id: productId, userId } });
       if (!product) return { success: false, error: 'Product not found' };
 
       await prisma.priceAlert.create({
@@ -519,7 +519,7 @@ Respond ONLY with valid JSON:
 
       // Enable notification on the product
       await prisma.product.update({
-        where: { id: productId },
+        where: { id: productId, userId },
         data: { notifyOnDrop: true, targetPrice }
       });
 

@@ -36,6 +36,7 @@ describe('ToDo Controller', () => {
       status: mockStatus
     };
     mockReq = {
+      ...({ userId: 'user-123', userEmail: 'user@example.test', isAuthenticated: true }),
       body: {},
       params: {},
       query: {}
@@ -70,6 +71,7 @@ describe('ToDo Controller', () => {
     it('should return 400 when user not found', async () => {
       const { databaseService } = await import('../../src/services/core/databaseService');
       (databaseService.getDefaultUser as any).mockResolvedValue(null);
+      Object.assign(mockReq, { isAuthenticated: false });
       
       const { createTask } = await import('../../src/controllers/todoController');
       
@@ -131,6 +133,7 @@ describe('ToDo Controller', () => {
     it('should return 400 when user not found', async () => {
       const { databaseService } = await import('../../src/services/core/databaseService');
       (databaseService.getDefaultUser as any).mockResolvedValue(null);
+      Object.assign(mockReq, { isAuthenticated: false });
       
       const { updateTask } = await import('../../src/controllers/todoController');
       

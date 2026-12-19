@@ -10,7 +10,7 @@ import { getStoredEmail } from './authApi';
 import { API_BASE_URL } from '../config';
 
 // Create axios instance with dynamic auth
-const assistantAxios = axios.create({ baseURL: API_BASE_URL });
+const assistantAxios = axios.create({ withCredentials: true, baseURL: API_BASE_URL });
 assistantAxios.interceptors.request.use((config) => {
   const email = getStoredEmail();
   if (email) {
@@ -49,7 +49,7 @@ export const isRequestCancelled = (error: any): boolean => {
 // CONVERSATION HISTORY CACHE (localStorage)
 // =============================================================================
 
-const HISTORY_STORAGE_KEY = 'pocketknife_chat_history';
+const historyStorageKey = () => `pocketknife_chat_history:${getStoredEmail() || 'signed-out'}`;
 const MAX_SAVED_CONVERSATIONS = 20;
 
 export interface SavedConversation {
@@ -63,7 +63,7 @@ export interface SavedConversation {
 
 export const getSavedConversations = (): SavedConversation[] => {
   try {
-    const stored = localStorage.getItem(HISTORY_STORAGE_KEY);
+    const stored = localStorage.getItem(historyStorageKey());
     return stored ? JSON.parse(stored) : [];
   } catch {
     return [];
@@ -83,7 +83,7 @@ export const saveConversation = (conversation: SavedConversation): void => {
     
     // Keep only the last N conversations
     const trimmed = conversations.slice(0, MAX_SAVED_CONVERSATIONS);
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
+    localStorage.setItem(historyStorageKey(), JSON.stringify(trimmed));
   } catch (error) {
     console.error('Failed to save conversation', error);
   }
@@ -93,7 +93,7 @@ export const deleteConversation = (conversationId: string): void => {
   try {
     const conversations = getSavedConversations();
     const filtered = conversations.filter(c => c.id !== conversationId);
-    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(filtered));
+    localStorage.setItem(historyStorageKey(), JSON.stringify(filtered));
   } catch (error) {
     console.error('Failed to delete conversation', error);
   }
@@ -101,7 +101,7 @@ export const deleteConversation = (conversationId: string): void => {
 
 export const clearAllConversations = (): void => {
   try {
-    localStorage.removeItem(HISTORY_STORAGE_KEY);
+    localStorage.removeItem(historyStorageKey());
   } catch (error) {
     console.error('Failed to clear conversations', error);
   }

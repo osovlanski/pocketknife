@@ -95,7 +95,7 @@ class ConversationMemoryService {
   ): Promise<ConversationSummary[]> {
     const cacheKey = `memory:recent:${userId}`;
     const cached = await cacheService.get<ConversationSummary[]>(cacheKey);
-    if (cached) return cached;
+    if (cached) return cached.map(memory => ({ ...memory, createdAt: new Date(memory.createdAt), updatedAt: new Date(memory.updatedAt) }));
 
     const prisma = getPrisma();
     if (!prisma) return [];
@@ -196,7 +196,7 @@ class ConversationMemoryService {
 
       await (prisma as any).conversationMemory?.upsert({
         where: {
-          conversationId
+          conversationId, userId
         },
         update: {
           summary,

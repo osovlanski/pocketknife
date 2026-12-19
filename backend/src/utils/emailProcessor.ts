@@ -6,23 +6,15 @@ import telegramNotificationService from '../services/notifications/telegramNotif
 import { cookingService } from '../services/cooking';
 import claudeService from '../services/core/claudeService';
 import { configService } from '../services/core/configService';
+import { executionContext } from '../services/core/executionContext';
 import { getPrisma } from '../services/core/databaseService';
 
 class EmailProcessor {
-  private userNotificationMethod: string | null = null;
-
-  /**
-   * Set the notification method from user preferences
-   */
-  setUserNotificationMethod(method: string | null) {
-    this.userNotificationMethod = method;
-  }
-
-  /**
-   * Get the notification method (user preference > env > default)
-   */
-  private getNotificationMethod(): string {
-    return this.userNotificationMethod || process.env.NOTIFICATION_METHOD || 'email';
+  private async getNotificationMethod(): Promise<string> {
+    const userId = executionContext.getStore()?.userId;
+    const prisma = getPrisma();
+    const preferences = userId && prisma ? await prisma.userPreferences.findUnique({ where: { userId } }) : null;
+    return preferences?.notificationMethod || process.env.NOTIFICATION_METHOD || 'email';
   }
   async initialize(oauth2Client: any) {
     await gmailService.initialize();
@@ -35,7 +27,7 @@ class EmailProcessor {
     console.log('💼 Processing job offer notification');
 
     // Send via user preference or configured method
-    const notificationMethod = this.getNotificationMethod();
+    const notificationMethod = await this.getNotificationMethod();
     console.log(`📤 Using notification method: ${notificationMethod}`);
 
     try {
@@ -86,7 +78,7 @@ ${email.body}`;
     );
 
     // Send notification using user preference or configured method
-    const notificationMethod = this.getNotificationMethod();
+    const notificationMethod = await this.getNotificationMethod();
     console.log(`📤 Using notification method: ${notificationMethod}`);
 
     switch (notificationMethod) {
@@ -164,12 +156,15 @@ Respond ONLY with valid JSON.`;
 
       console.log(`🛒 Detected grocery invoice from ${data.merchant}, found ${data.items.length} items`);
 
+      const userId = executionContext.getStore()?.userId;
+      if (!userId) throw new Error('Authenticated user is required for invoice extraction');
       // Process the grocery items
       const result = await cookingService.processInvoiceItems(
         email.id,
         new Date(email.date),
         data.merchant,
-        data.items
+        data.items,
+        userId
       );
 
       console.log(`✅ Processed ${result.processed} grocery items from invoice`);
@@ -181,7 +176,7 @@ Respond ONLY with valid JSON.`;
 
   async handleSpam(email: any) {
     console.log('🗑️ Moving spam to folder');
-    await gmailService.moveToFolder(email.id, 'Spam-Commercial');
+    await gmailService.moveToFolder(email.id, 'SPAM');
   }
 
   async handleOfficial(email: any, classification: any) {

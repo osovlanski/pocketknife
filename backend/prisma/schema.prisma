@@ -58,6 +58,8 @@ model User {
   tripPlans      TripPlan[]
   jobSearches    JobSearch[]
   savedJobs      SavedJob[]
+  jobWorkspace   JobWorkspace?
+  groceryInvoices GroceryInvoiceItem[]
   emailStats     EmailStats?
   activityLogs   ActivityLog[]
   
@@ -914,6 +916,8 @@ model SavedRecipe {
 }
 
 model GroceryInvoiceItem {
+  userId String?
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
   id        String   @id @default(uuid())
   
   // Invoice reference
@@ -942,6 +946,7 @@ model GroceryInvoiceItem {
   createdAt DateTime @default(now())
 
   @@index([invoiceId])
+  @@index([userId, invoiceId, isProcessed])
   @@index([isProcessed])
   @@index([merchant])
 }
@@ -2033,4 +2038,14 @@ model AssistantConversation {
   updatedAt       DateTime @updatedAt
 
   @@index([userId, updatedAt])
+}
+// User-owned CV analysis and most recent search. No implicit legacy-file fallback.
+model JobWorkspace {
+  userId      String   @id
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cvData      Json?
+  preferences Json?
+  listings    Json     @default("[]")
+  summary     String?  @db.Text
+  updatedAt   DateTime @updatedAt
 }

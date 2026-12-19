@@ -221,7 +221,7 @@ const LEGACY_DEFAULT_CONFIG = {
   // ==========================================================================
   // DELIVERY SERVICE
   // ==========================================================================
-  'delivery.mock.enabled': true,
+  'delivery.mock.enabled': false,
   'delivery.mock.baseUrl': 'https://wolt.com',
   'delivery.mock.deliveryFee': 9.90,
   'delivery.defaultProvider': 'mock-wolt',

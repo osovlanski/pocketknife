@@ -1,9 +1,14 @@
 import { google, Auth } from 'googleapis';
 import { getPrisma } from '../core/databaseService';
 import logger from '../../utils/logger';
+import { executionContext } from '../core/executionContext';
+import { encrypt, decrypt } from '../../utils/encryption';
+
+const encodeToken = (token: string): string => `enc:v1:${encrypt(token)}`;
+const decodeToken = (token: string): string => token.startsWith('enc:v1:') ? decrypt(token.slice(7)) : token;
 
 const PROVIDER = 'google';
-const DEFAULT_USER_EMAIL = process.env.GMAIL_USER_EMAIL || 'default';
+const DEFAULT_USER_EMAIL = process.env.GMAIL_USER_EMAIL || process.env.ADMIN_EMAIL || 'default';
 
 class GoogleAuthService {
   private oauth2Client: Auth.OAuth2Client | null = null;
@@ -11,15 +16,20 @@ class GoogleAuthService {
   private storedScopes: string = '';
   private currentUserEmail: string = DEFAULT_USER_EMAIL;
 
-  constructor() {
-    // No file path needed - tokens stored in database
-  }
+  private initialization: Promise<void> | null = null;
+
+  constructor(email = DEFAULT_USER_EMAIL) { this.currentUserEmail = email; }
 
   /**
    * Initialize the OAuth2 client
    * Note: Tokens are loaded lazily on first use, not at startup
    */
-  async initialize() {
+  initialize(): Promise<void> {
+    if (!this.initialization) this.initialization = this.initializeClient();
+    return this.initialization;
+  }
+
+  private async initializeClient() {
     this.oauth2Client = new google.auth.OAuth2(
       process.env.GOOGLE_CLIENT_ID,
       process.env.GOOGLE_CLIENT_SECRET,
@@ -82,27 +92,10 @@ class GoogleAuthService {
         }
       });
 
-      // If not found with currentUserEmail, try to find ANY google token
-      // This handles the case where tokens were saved under the actual OAuth email
-      // but the service restarted and currentUserEmail was reset to default
-      if (!tokenRecord) {
-        tokenRecord = await (prisma as any).oAuthToken.findFirst({
-          where: {
-            provider: PROVIDER
-          }
-        });
-        
-        // Update currentUserEmail if we found a token under different email
-        if (tokenRecord && tokenRecord.userEmail) {
-          if (!silent) logger.success('Found Google OAuth token for user', { userEmail: tokenRecord.userEmail });
-          this.currentUserEmail = tokenRecord.userEmail as string;
-        }
-      }
-
       if (tokenRecord) {
         const tokens: Auth.Credentials = {
-          access_token: tokenRecord.accessToken,
-          refresh_token: tokenRecord.refreshToken,
+          access_token: decodeToken(tokenRecord.accessToken),
+          refresh_token: tokenRecord.refreshToken ? decodeToken(tokenRecord.refreshToken) : null,
           token_type: tokenRecord.tokenType,
           scope: tokenRecord.scope,
           expiry_date: tokenRecord.expiryDate?.getTime()
@@ -167,7 +160,7 @@ class GoogleAuthService {
           }
         });
         if (existing) {
-          existingRefreshToken = existing.refreshToken;
+          existingRefreshToken = existing.refreshToken ? decodeToken(existing.refreshToken) : null;
         }
       } catch {
         // No existing token, that's fine
@@ -181,8 +174,8 @@ class GoogleAuthService {
           }
         },
         update: {
-          accessToken: tokens.access_token || '',
-          refreshToken: tokens.refresh_token || existingRefreshToken,
+          accessToken: encodeToken(tokens.access_token || ''),
+          refreshToken: (tokens.refresh_token || existingRefreshToken) ? encodeToken((tokens.refresh_token || existingRefreshToken)!) : null,
           tokenType: tokens.token_type || 'Bearer',
           scope: tokens.scope,
           expiryDate: tokens.expiry_date ? new Date(tokens.expiry_date) : null
@@ -190,8 +183,8 @@ class GoogleAuthService {
         create: {
           provider: PROVIDER,
           userEmail: this.currentUserEmail,
-          accessToken: tokens.access_token || '',
-          refreshToken: tokens.refresh_token,
+          accessToken: encodeToken(tokens.access_token || ''),
+          refreshToken: tokens.refresh_token ? encodeToken(tokens.refresh_token) : null,
           tokenType: tokens.token_type || 'Bearer',
           scope: tokens.scope,
           expiryDate: tokens.expiry_date ? new Date(tokens.expiry_date) : null
@@ -298,7 +291,7 @@ class GoogleAuthService {
   /**
    * Generate the OAuth authorization URL
    */
-  getAuthUrl(): string {
+  getAuthUrl(state?: string): string {
     if (!this.oauth2Client) {
       // Synchronous initialization for auth URL generation
       this.oauth2Client = new google.auth.OAuth2(
@@ -321,6 +314,7 @@ class GoogleAuthService {
     ];
 
     return this.oauth2Client.generateAuthUrl({
+      state,
       access_type: 'offline',
       scope: scopes,
       prompt: 'consent'
@@ -333,7 +327,7 @@ class GoogleAuthService {
   async handleCallback(code: string): Promise<{ success: boolean; error?: string; email?: string }> {
     try {
       if (!this.oauth2Client) {
-        await this.initialize();
+        this.getAuthUrl();
       }
       
       if (!this.oauth2Client) {
@@ -355,40 +349,18 @@ class GoogleAuthService {
         scopes: tokens.scope?.substring(0, 100) + '...'
       });
       
-      // Get user email to associate with tokens
-      let userEmail: string | undefined;
-      try {
-        if (tokens.id_token) {
-          try {
-            const payload = JSON.parse(
-              Buffer.from(tokens.id_token.split('.')[1], 'base64').toString()
-            );
-            if (payload.email && typeof payload.email === 'string') {
-              userEmail = payload.email;
-              this.currentUserEmail = payload.email;
-              logger.success('Got email from id_token', { email: userEmail });
-            }
-          } catch {
-            // id_token decode failed
-          }
-        }
-        
-        if (!userEmail) {
-          this.oauth2Client.setCredentials(tokens);
-          const oauth2 = google.oauth2({ version: 'v2', auth: this.oauth2Client });
-          const { data } = await oauth2.userinfo.get();
-          userEmail = data.email || undefined;
-          if (userEmail) {
-            this.currentUserEmail = userEmail;
-          }
-          logger.success('Got email from API', { email: userEmail });
-        }
-      } catch (verifyError: any) {
-        logger.warn('Could not fetch user info (tokens may still work)', { error: verifyError.message });
+      // Verify Google's signed ID token before accepting the account identity.
+      if (!tokens.id_token) return { success: false, error: 'Google did not return a verified identity' };
+      const ticket = await this.oauth2Client.verifyIdToken({ idToken: tokens.id_token, audience: process.env.GOOGLE_CLIENT_ID });
+      const identity = ticket.getPayload();
+      if (!identity?.email || identity.email_verified !== true) {
+        return { success: false, error: 'A verified Google email is required' };
       }
-      
+      const userEmail = identity.email.toLowerCase().trim();
+      this.currentUserEmail = userEmail;
+
       // Save tokens to database
-      await this.saveTokensToDatabase(tokens);
+      if (!await this.saveTokensToDatabase(tokens)) return { success: false, error: 'Could not persist Google credentials' };
       
       // Set credentials on client
       this.oauth2Client.setCredentials(tokens);
@@ -398,6 +370,7 @@ class GoogleAuthService {
       logger.success(' Google OAuth tokens saved successfully to database');
       logger.info('Token scopes', { scopes: this.storedScopes.substring(0, 100) + '...' });
       
+      accountServices.set(userEmail, this);
       return { success: true, email: userEmail };
     } catch (error: any) {
       console.error('❌ Error exchanging OAuth code:', error);
@@ -467,6 +440,10 @@ class GoogleAuthService {
   /**
    * Check if current tokens have the required scopes
    */
+  async getConnectedEmail(): Promise<string | null> {
+    return this.hasValidTokens ? this.currentUserEmail : null;
+  }
+
   hasCalendarScopes(): boolean {
     if (!this.hasValidTokens) {
       return false;
@@ -530,4 +507,22 @@ class GoogleAuthService {
   }
 }
 
-export default new GoogleAuthService();
+const defaultService = new GoogleAuthService();
+const accountServices = new Map<string, GoogleAuthService>();
+
+// Existing adapters retain their API, but each authenticated execution receives
+// an independent client and refresh lifecycle bound to its verified email.
+export default new Proxy(defaultService, {
+  get(target, property) {
+    const email = executionContext.getStore()?.userEmail;
+    let service = target;
+    if (email) {
+      if (!accountServices.has(email)) accountServices.set(email, new GoogleAuthService(email));
+      service = accountServices.get(email)!;
+    } else if (property === 'handleCallback') {
+      service = new GoogleAuthService();
+    }
+    const value = Reflect.get(service, property);
+    return typeof value === 'function' ? value.bind(service) : value;
+  }
+});

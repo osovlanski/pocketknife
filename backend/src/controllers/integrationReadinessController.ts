@@ -20,7 +20,11 @@ export const integrationReadiness = (_req: Request, res: Response): void => {
       required: true,
     },
     encryption: {
-      configured: configured('ENCRYPTION_KEY'),
+      configured: (process.env.ENCRYPTION_KEY || '').length >= 32,
+      required: process.env.NODE_ENV === 'production',
+    },
+    sessions: {
+      configured: (process.env.SESSION_SECRET || process.env.ENCRYPTION_KEY || '').length >= 32,
       required: process.env.NODE_ENV === 'production',
     },
     notion: { configured: configured('NOTION_TOKEN'), required: false },

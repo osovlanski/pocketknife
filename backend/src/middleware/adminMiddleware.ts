@@ -2,7 +2,7 @@
  * Admin Middleware
  * 
  * Provides authentication and authorization middleware for admin routes.
- * Uses email-based authentication for simplicity (can be upgraded to JWT later).
+ * Uses the verified application principal and reloads current account privileges.
  */
 
 import { Request, Response, NextFunction } from 'express';
@@ -23,104 +23,18 @@ declare global {
   }
 }
 
-/**
- * Authenticate user from request headers or query params
- * Looks for X-User-Email header or userEmail query param
- * Auto-creates user if they don't exist (for easy onboarding)
- */
-export const authenticate = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
+/** Use only the principal established by the application authentication middleware. */
+export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
+  const principal = req as Request & { userId?: string; isAuthenticated?: boolean };
+  if (!principal.isAuthenticated || !principal.userId) return res.status(401).json({ error: 'Authentication required' });
+  const prisma = getPrisma();
+  if (!prisma) return res.status(503).json({ error: 'Database not available' });
   try {
-    const prisma = getPrisma();
-    if (!prisma) {
-      return res.status(503).json({ error: 'Database not available' });
-    }
-
-    // Get email from header or query
-    const email = req.headers['x-user-email'] as string || 
-                  req.query.userEmail as string ||
-                  req.body?.userEmail;
-
-    if (!email) {
-      return res.status(401).json({ 
-        error: 'Authentication required',
-        message: 'Please provide X-User-Email header or userEmail parameter'
-      });
-    }
-
-    const normalizedEmail = email.toLowerCase().trim();
-    const adminEmail = (process.env.ADMIN_EMAIL || 'itayosov@gmail.com').toLowerCase();
-    const isAdminEmail = normalizedEmail === adminEmail;
-    
-    console.log(`🔐 Auth: Processing user ${normalizedEmail}, isAdminEmail=${isAdminEmail}`);
-
-    // Find or create user
-    let user = await prisma.user.findUnique({
-      where: { email: normalizedEmail }
-    });
-
-    if (!user) {
-      // Auto-create user - give SUPER_ADMIN role to the primary admin email
-      user = await prisma.user.create({
-        data: {
-          email: normalizedEmail,
-          name: isAdminEmail ? 'Admin' : normalizedEmail.split('@')[0],
-          role: isAdminEmail ? 'SUPER_ADMIN' : 'USER',
-          status: 'ACTIVE',
-          isVerified: isAdminEmail
-        }
-      });
-      console.log(`✅ Auto-created user: ${normalizedEmail} (role: ${user.role})`);
-    } else {
-      console.log(`🔐 Auth: Found existing user, role=${user.role}, status=${user.status}`);
-      if (isAdminEmail && user.role !== 'SUPER_ADMIN') {
-        // Upgrade existing admin email user to SUPER_ADMIN if not already
-        user = await prisma.user.update({
-          where: { email: normalizedEmail },
-          data: {
-            role: 'SUPER_ADMIN',
-            status: 'ACTIVE',
-            isVerified: true
-          }
-        });
-        console.log(`✅ Upgraded user to SUPER_ADMIN: ${normalizedEmail}`);
-      }
-    }
-
-    if (user.status !== 'ACTIVE') {
-      return res.status(403).json({ 
-        error: 'Account inactive',
-        message: `Your account status is: ${user.status}`
-      });
-    }
-
-    // Attach user to request
-    req.user = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      status: user.status
-    };
-
-    // Update last login (don't block on this)
-    prisma.user.update({
-      where: { id: user.id },
-      data: { 
-        lastLoginAt: new Date(),
-        loginCount: { increment: 1 }
-      }
-    }).catch((err: Error) => {
-      // Silently fail - login stats update is non-critical
-    });
-
+    const user = await prisma.user.findUnique({ where: { id: principal.userId } });
+    if (!user || user.status !== 'ACTIVE') return res.status(403).json({ error: 'Account inactive' });
+    req.user = { id: user.id, email: user.email, name: user.name, role: user.role, status: user.status };
     next();
-  } catch (error: any) {
-    res.status(500).json({ error: 'Authentication failed' });
-  }
+  } catch { res.status(500).json({ error: 'Authentication failed' }); }
 };
 
 /**
@@ -173,43 +87,10 @@ export const requireSuperAdmin = async (
  * Optional authentication - doesn't fail if no user
  * Useful for routes that work differently for authenticated users
  */
-export const optionalAuth = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const prisma = getPrisma();
-    if (!prisma) {
-      return next();
-    }
-
-    const email = req.headers['x-user-email'] as string || 
-                  req.query.userEmail as string;
-
-    if (!email) {
-      return next();
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() }
-    });
-
-    if (user && user.status === 'ACTIVE') {
-      req.user = {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        status: user.status
-      };
-    }
-
-    next();
-  } catch (error) {
-    // Don't fail on optional auth errors
-    next();
-  }
+export const optionalAuth = async (req: Request, res: Response, next: NextFunction) => {
+  const principal = req as Request & { userId?: string; isAuthenticated?: boolean };
+  if (!principal.isAuthenticated || !principal.userId) return next();
+  return authenticate(req, res, next);
 };
 
 /**

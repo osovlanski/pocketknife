@@ -6,8 +6,10 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { databaseService, getPrisma } from '../services/core/databaseService';
+import { getPrisma } from '../services/core/databaseService';
 import googleAuthService from '../services/email/googleAuthService';
+import { executionContext } from '../services/core/executionContext';
+import { sessionService, SESSION_COOKIE } from '../services/core/sessionService';
 import logger from '../utils/logger';
 import { UnauthorizedError, ForbiddenError } from './errorHandler';
 
@@ -26,46 +28,12 @@ export interface AuthenticatedRequest extends Request {
 // PUBLIC ROUTES (no auth required)
 // =============================================================================
 
-const PUBLIC_ROUTES = [
-  // Health check
-  '/health',
-  // Auth routes (OAuth flow)
-  '/api/auth/google',
-  '/api/auth/google/callback',
-  '/api/auth/google/callback-page',
-  '/api/auth/status',
-  '/api/auth/logout',
-  // Public config (non-sensitive)
-  '/api/config/public'
-];
-
-const PUBLIC_ROUTE_PREFIXES = [
-  '/api/auth/'
-];
-
-/**
- * Check if route is public (doesn't require authentication)
- */
-const isPublicRoute = (path: string, method: string): boolean => {
-  // Exact matches
-  if (PUBLIC_ROUTES.includes(path)) {
-    return true;
-  }
-
-  // Prefix matches
-  for (const prefix of PUBLIC_ROUTE_PREFIXES) {
-    if (path.startsWith(prefix)) {
-      return true;
-    }
-  }
-
-  // Health check with any path
-  if (path === '/health' || path.startsWith('/health')) {
-    return true;
-  }
-
-  return false;
-};
+const PUBLIC_ROUTES = new Set([
+  '/health', '/health/integrations', '/health/capabilities', '/ready',
+  '/api/auth/google', '/api/auth/google/callback', '/api/auth/status',
+  '/api/auth/social/status', '/api/config/public'
+]);
+const isPublicRoute = (path: string, method: string): boolean => method === 'GET' && PUBLIC_ROUTES.has(path);
 
 // =============================================================================
 // AUTHENTICATION MIDDLEWARE
@@ -89,24 +57,18 @@ export const authenticate = async (
     // Check for session/token in multiple places
     const sessionToken = extractSessionToken(req);
 
-    if (!sessionToken) {
-      // For development, check if Google OAuth is authenticated
-      if (googleAuthService.isAuthenticated()) {
-        // Get or create default user
-        const defaultUser = await databaseService.getDefaultUser();
-        if (defaultUser) {
-          (req as AuthenticatedRequest).userId = defaultUser.id;
-          (req as AuthenticatedRequest).userEmail = defaultUser.email;
-          (req as AuthenticatedRequest).userRole = defaultUser.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
-          (req as AuthenticatedRequest).isAuthenticated = true;
-          return next();
-        }
-      }
+    if (!sessionToken) throw new UnauthorizedError('Authentication required');
 
-      throw new UnauthorizedError('Authentication required');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.headers.authorization) {
+      const origin = req.headers.origin;
+      const allowed = process.env.FRONTEND_URL;
+      if (!origin || (allowed ? origin !== allowed : process.env.NODE_ENV === 'production' ||
+          !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+        throw new ForbiddenError('Untrusted request origin');
+      }
     }
 
-    // Validate session token (for future JWT implementation)
+    // Validate the signed, expiring session and reload the current user role.
     const user = await validateSession(sessionToken);
 
     if (!user) {
@@ -124,7 +86,10 @@ export const authenticate = async (
     (req as AuthenticatedRequest).userRole = user.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
     (req as AuthenticatedRequest).isAuthenticated = true;
 
-    next();
+    await executionContext.run({ userId: user.id, userEmail: user.email }, async () => {
+      await googleAuthService.initialize();
+      next();
+    });
   } catch (error) {
     if (error instanceof UnauthorizedError || error instanceof ForbiddenError) {
       next(error);
@@ -158,15 +123,6 @@ export const optionalAuth = async (
         (req as AuthenticatedRequest).userRole = user.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
         (req as AuthenticatedRequest).isAuthenticated = true;
       }
-    } else if (googleAuthService.isAuthenticated()) {
-      // Fallback to default user if Google OAuth is authenticated
-      const defaultUser = await databaseService.getDefaultUser();
-      if (defaultUser) {
-        (req as AuthenticatedRequest).userId = defaultUser.id;
-        (req as AuthenticatedRequest).userEmail = defaultUser.email;
-        (req as AuthenticatedRequest).userRole = defaultUser.role as 'USER' | 'ADMIN' | 'SUPER_ADMIN';
-        (req as AuthenticatedRequest).isAuthenticated = true;
-      }
     }
   } catch (error) {
     // Silently ignore auth errors for optional auth
@@ -180,7 +136,13 @@ export const optionalAuth = async (
     (req as AuthenticatedRequest).isAuthenticated = false;
   }
 
-  next();
+  const principal = req as AuthenticatedRequest;
+  if (principal.isAuthenticated) {
+    await executionContext.run({ userId: principal.userId, userEmail: principal.userEmail }, async () => {
+      await googleAuthService.initialize();
+      next();
+    });
+  } else next();
 };
 
 /**
@@ -227,15 +189,9 @@ const extractSessionToken = (req: Request): string | null => {
   }
 
   // Check cookie
-  const sessionCookie = req.cookies?.session;
+  const sessionCookie = req.cookies?.[SESSION_COOKIE];
   if (sessionCookie) {
     return sessionCookie;
-  }
-
-  // Check query parameter (for WebSocket upgrades)
-  const queryToken = req.query.token as string;
-  if (queryToken) {
-    return queryToken;
   }
 
   return null;
@@ -259,15 +215,10 @@ const validateSession = async (token: string): Promise<SessionUser | null> => {
   if (!prisma) return null;
 
   try {
-    // For now, treat token as user email (simple session)
-    // In production, implement proper JWT validation
-    const user = await prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: token },
-          { id: token }
-        ]
-      },
+    const userId = sessionService.verifyToken(token);
+    if (!userId) return null;
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
       select: {
         id: true,
         email: true,

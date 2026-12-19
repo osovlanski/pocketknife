@@ -10,6 +10,7 @@
 import { AbstractAgent } from './AbstractAgent';
 import { AgentMetadata, AgentResult, AgentParams } from './types';
 import { getManifest } from './manifests';
+import { emailWorkflowService } from '../services/email/emailWorkflowService';
 import { getPrisma } from '../services/core/databaseService';
 
 interface EmailParams extends AgentParams {
@@ -30,10 +31,8 @@ export class EmailAgent extends AbstractAgent {
 
     switch (action) {
       case 'process':
-        // Email processing is handled through the existing controller
-        // This agent provides status tracking and lifecycle management
-        this.emitLog('📧 Email processing is handled through the dedicated endpoint', 'info');
-        return { success: true, data: {} };
+        const result = await emailWorkflowService.processUnread(params.maxEmails);
+        return { success: result.errors === 0, data: result, ...(result.errors ? { error: 'Some emails could not be processed' } : {}) };
       case 'get-stats':
         return this.getStats(params);
       default:

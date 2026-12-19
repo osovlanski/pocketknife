@@ -27,7 +27,9 @@
     "db:seed": "tsx prisma/seed.ts",
     "config:seed": "tsx src/scripts/seedConfig.ts",
     "test:rami-levy": "tsx scripts/test-rami-levy.ts",
-    "evaluate:daily": "tsx src/scripts/dailyEvaluation.ts"
+    "evaluate:daily": "tsx src/scripts/dailyEvaluation.ts",
+    "auth:verify-admin": "tsx src/scripts/verifyAdmin.ts",
+    "jobs:transfer": "tsx src/scripts/jobWorkspaceTransfer.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.27.0",

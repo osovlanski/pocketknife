@@ -154,7 +154,7 @@ export const useLearning = (): UseLearningReturn => {
 
   // Socket connection
   useEffect(() => {
-    socketRef.current = io(SOCKET_URL);
+    socketRef.current = io(SOCKET_URL, { withCredentials: true });
     return () => {
       socketRef.current?.disconnect();
     };

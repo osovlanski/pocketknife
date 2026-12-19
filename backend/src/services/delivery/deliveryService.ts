@@ -245,7 +245,7 @@ class DeliveryService {
     if (this.initialized) return;
 
     // Register mock provider if enabled
-    if (configService.get('delivery.mock.enabled', true)) {
+    if (process.env.NODE_ENV !== 'production' && configService.get('delivery.mock.enabled', false)) {
       const mockProvider = new MockDeliveryProvider();
       this.providers.set(mockProvider.info.id, mockProvider);
       logger.init('Mock delivery provider registered');

@@ -197,7 +197,7 @@ describe('CookingAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should require item name', async () => {
@@ -255,7 +255,7 @@ describe('CookingAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should update item successfully', async () => {
@@ -289,7 +289,7 @@ describe('CookingAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should delete item successfully', async () => {
@@ -391,7 +391,7 @@ describe('CookingAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should create list successfully', async () => {

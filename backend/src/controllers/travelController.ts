@@ -1,3 +1,5 @@
+import { getRequestUser } from '../utils/controllerHelpers';
+import { emitUserEvent } from '../utils/userEvents';
 import { Request, Response } from 'express';
 import travelSearchService from '../services/travel/travelSearchService';
 import tripPlanningService from '../services/travel/tripPlanningService';
@@ -15,9 +17,9 @@ import type { IsraelTravelSearchRequest, IsraelRegion, IsraelActivityType } from
 const emitLog = (io: any, message: string, type: 'info' | 'success' | 'warning' | 'error') => {
   if (io) {
     // Emit to travel-specific log
-    io.emit('travel-log', { message, type });
+    emitUserEvent(io, 'travel-log', { message, type });
     // Emit to global activity log
-    io.emit('log', { message, type, agent: 'travel' });
+    emitUserEvent(io, 'log', { message, type, agent: 'travel' });
   }
 };
 
@@ -87,7 +89,7 @@ export const searchTravel = async (req: Request, res: Response) => {
     logger.info(`✅ Travel search complete: ${results.flights.length} flights, ${results.hotels.length} hotels`);
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -206,7 +208,7 @@ export const searchSkiDeals = async (req: Request, res: Response) => {
     emitLog(io, `✅ Found ${skiDeals.length} ski deals`, 'success');
 
     // Log activity to database
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -320,7 +322,7 @@ export const searchIsrael = async (req: Request, res: Response) => {
     emitLog(io, `✅ Found ${results.suggestions.length} Israel destinations`, 'success');
 
     // Log activity
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,
@@ -376,7 +378,7 @@ export const searchIsraelAI = async (req: Request, res: Response) => {
     emitLog(io, `✅ Generated ${results.suggestions.length} personalized suggestions`, 'success');
 
     // Log activity
-    const user = await databaseService.getDefaultUser();
+    const user = getRequestUser(req);
     if (user) {
       await databaseService.logActivity({
         userId: user.id,

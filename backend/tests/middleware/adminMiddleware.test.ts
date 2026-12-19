@@ -69,232 +69,33 @@ describe('Admin Middleware', () => {
   // ===========================================================================
 
   describe('authenticate', () => {
-    it('should return 503 when database is not available', async () => {
-      const { getPrisma } = await import('../../src/services/core/databaseService');
-      (getPrisma as Mock).mockReturnValue(null);
-      
+    it('rejects email headers without a verified principal', async () => {
+      mockReq.headers = { 'x-user-email': 'admin@example.test' };
       const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
       await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockStatus).toHaveBeenCalledWith(503);
-      expect(mockJson).toHaveBeenCalledWith({ error: 'Database not available' });
-    });
-
-    it('should return 401 when no email is provided', async () => {
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
       expect(mockStatus).toHaveBeenCalledWith(401);
-      expect(mockJson).toHaveBeenCalledWith(expect.objectContaining({
-        error: 'Authentication required'
-      }));
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
-
-    it('should authenticate user from X-User-Email header', async () => {
-      mockReq.headers = { 'x-user-email': 'user@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        name: 'Test User',
-        role: 'USER',
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({});
-      
+    it('loads only the verified principal and never promotes a role', async () => {
+      Object.assign(mockReq, { userId: 'verified', isAuthenticated: true });
+      mockReq.headers = { 'x-user-email': 'admin@example.test' };
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'verified', email: 'user@example.test', name: null, role: 'USER', status: 'ACTIVE' });
       const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
       await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
-      expect(mockReq.user).toBeDefined();
-      expect(mockReq.user?.email).toBe('user@example.com');
-    });
-
-    it('should authenticate user from query parameter', async () => {
-      mockReq.query = { userEmail: 'user@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        name: 'Test User',
-        role: 'USER',
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({});
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
-      expect(mockReq.user?.email).toBe('user@example.com');
-    });
-
-    it('should authenticate user from request body', async () => {
-      mockReq.body = { userEmail: 'user@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        name: 'Test User',
-        role: 'USER',
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({});
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'verified' } });
+      expect(mockReq.user?.role).toBe('USER');
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
       expect(mockNext).toHaveBeenCalled();
     });
-
-    it('should auto-create user if not exists', async () => {
-      mockReq.headers = { 'x-user-email': 'newuser@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue(null);
-      mockPrisma.user.create.mockResolvedValue({
-        id: 'new-user',
-        email: 'newuser@example.com',
-        name: 'newuser',
-        role: 'USER',
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({});
-      
+    it('rejects a suspended principal', async () => {
+      Object.assign(mockReq, { userId: 'verified', isAuthenticated: true });
+      mockPrisma.user.findUnique.mockResolvedValue({ status: 'SUSPENDED' });
       const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
       await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockPrisma.user.create).toHaveBeenCalled();
-      expect(mockNext).toHaveBeenCalled();
-    });
-
-    it('should create admin email user with SUPER_ADMIN role', async () => {
-      const originalEnv = process.env.ADMIN_EMAIL;
-      process.env.ADMIN_EMAIL = 'admin@example.com';
-      
-      mockReq.headers = { 'x-user-email': 'admin@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue(null);
-      mockPrisma.user.create.mockResolvedValue({
-        id: 'admin-user',
-        email: 'admin@example.com',
-        name: 'Admin',
-        role: 'SUPER_ADMIN',
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({});
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockPrisma.user.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({
-          role: 'SUPER_ADMIN'
-        })
-      }));
-      
-      process.env.ADMIN_EMAIL = originalEnv;
-    });
-
-    it('should upgrade existing admin email user to SUPER_ADMIN', async () => {
-      const originalEnv = process.env.ADMIN_EMAIL;
-      process.env.ADMIN_EMAIL = 'admin@example.com';
-      
-      mockReq.headers = { 'x-user-email': 'admin@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'admin-user',
-        email: 'admin@example.com',
-        name: 'Admin',
-        role: 'USER', // Not yet admin
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({
-        id: 'admin-user',
-        email: 'admin@example.com',
-        name: 'Admin',
-        role: 'SUPER_ADMIN',
-        status: 'ACTIVE'
-      });
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockPrisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({
-          role: 'SUPER_ADMIN'
-        })
-      }));
-      
-      process.env.ADMIN_EMAIL = originalEnv;
-    });
-
-    it('should return 403 when user account is inactive', async () => {
-      mockReq.headers = { 'x-user-email': 'inactive@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'inactive@example.com',
-        name: 'Inactive User',
-        role: 'USER',
-        status: 'SUSPENDED'
-      });
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
       expect(mockStatus).toHaveBeenCalledWith(403);
-      expect(mockJson).toHaveBeenCalledWith(expect.objectContaining({
-        error: 'Account inactive'
-      }));
-    });
-
-    it('should handle database errors gracefully', async () => {
-      mockReq.headers = { 'x-user-email': 'user@example.com' };
-      
-      mockPrisma.user.findUnique.mockRejectedValue(new Error('Database error'));
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockStatus).toHaveBeenCalledWith(500);
-      expect(mockJson).toHaveBeenCalledWith({ error: 'Authentication failed' });
-    });
-
-    it('should normalize email to lowercase', async () => {
-      mockReq.headers = { 'x-user-email': 'USER@EXAMPLE.COM' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        name: 'Test User',
-        role: 'USER',
-        status: 'ACTIVE'
-      });
-      mockPrisma.user.update.mockResolvedValue({});
-      
-      const { authenticate } = await import('../../src/middleware/adminMiddleware');
-      
-      await authenticate(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({
-        where: { email: 'user@example.com' }
-      });
     });
   });
-
-  // ===========================================================================
-  // requireAdmin middleware
-  // ===========================================================================
 
   describe('requireAdmin', () => {
     it('should return 401 when user is not authenticated', async () => {
@@ -429,96 +230,15 @@ describe('Admin Middleware', () => {
   // ===========================================================================
 
   describe('optionalAuth', () => {
-    it('should proceed without user when no email provided', async () => {
+    it('ignores unverified email headers', async () => {
+      mockReq.headers = { 'x-user-email': 'admin@example.test' };
       const { optionalAuth } = await import('../../src/middleware/adminMiddleware');
-      
       await optionalAuth(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
       expect(mockReq.user).toBeUndefined();
-    });
-
-    it('should proceed without user when database is not available', async () => {
-      const { getPrisma } = await import('../../src/services/core/databaseService');
-      (getPrisma as Mock).mockReturnValue(null);
-      
-      mockReq.headers = { 'x-user-email': 'user@example.com' };
-      
-      const { optionalAuth } = await import('../../src/middleware/adminMiddleware');
-      
-      await optionalAuth(mockReq as Request, mockRes as Response, mockNext);
-
       expect(mockNext).toHaveBeenCalled();
-    });
-
-    it('should attach user when valid email is provided', async () => {
-      mockReq.headers = { 'x-user-email': 'user@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'user@example.com',
-        name: 'Test User',
-        role: 'USER',
-        status: 'ACTIVE'
-      });
-      
-      const { optionalAuth } = await import('../../src/middleware/adminMiddleware');
-      
-      await optionalAuth(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
-      expect(mockReq.user).toBeDefined();
-      expect(mockReq.user?.email).toBe('user@example.com');
-    });
-
-    it('should not attach user when user is not found', async () => {
-      mockReq.headers = { 'x-user-email': 'unknown@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue(null);
-      
-      const { optionalAuth } = await import('../../src/middleware/adminMiddleware');
-      
-      await optionalAuth(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
-      expect(mockReq.user).toBeUndefined();
-    });
-
-    it('should not attach user when user is inactive', async () => {
-      mockReq.headers = { 'x-user-email': 'inactive@example.com' };
-      
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-1',
-        email: 'inactive@example.com',
-        name: 'Inactive User',
-        role: 'USER',
-        status: 'SUSPENDED'
-      });
-      
-      const { optionalAuth } = await import('../../src/middleware/adminMiddleware');
-      
-      await optionalAuth(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
-      expect(mockReq.user).toBeUndefined();
-    });
-
-    it('should handle errors gracefully', async () => {
-      mockReq.headers = { 'x-user-email': 'user@example.com' };
-      
-      mockPrisma.user.findUnique.mockRejectedValue(new Error('Database error'));
-      
-      const { optionalAuth } = await import('../../src/middleware/adminMiddleware');
-      
-      await optionalAuth(mockReq as Request, mockRes as Response, mockNext);
-
-      expect(mockNext).toHaveBeenCalled();
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
     });
   });
-
-  // ===========================================================================
-  // logAdminAction
-  // ===========================================================================
 
   describe('logAdminAction', () => {
     it('should log admin action to audit log', async () => {

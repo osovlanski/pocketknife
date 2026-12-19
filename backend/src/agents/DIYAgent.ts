@@ -208,14 +208,15 @@ export class DIYAgent extends AbstractAgent {
    * Get a specific project
    */
   private async getProject(params: DIYAgentParams): Promise<AgentResult<DIYAgentResult>> {
-    const { projectId } = params;
+    const { projectId, userId } = params;
+    if (!userId) return { success: false, error: 'User ID is required' };
 
     if (!projectId) {
       return { success: false, error: 'Project ID is required' };
     }
 
     try {
-      const project = await diyService.getProject(projectId);
+      const project = await diyService.getProject(projectId, userId);
       
       if (!project) {
         return { success: false, error: 'Project not found' };
@@ -285,7 +286,8 @@ export class DIYAgent extends AbstractAgent {
    * Update project status
    */
   private async updateStatus(params: DIYAgentParams): Promise<AgentResult<DIYAgentResult>> {
-    const { projectId, status, startedAt, completedAt, actualTime, actualCost } = params;
+    const { projectId, status, startedAt, completedAt, actualTime, actualCost, userId } = params;
+    if (!userId) return { success: false, error: 'User ID is required' };
 
     if (!projectId) {
       return { success: false, error: 'Project ID is required' };
@@ -302,7 +304,7 @@ export class DIYAgent extends AbstractAgent {
         completedAt,
         actualTime,
         actualCost
-      });
+      }, userId);
 
       this.emitLog('✅ Status updated', 'success');
 
@@ -430,7 +432,8 @@ export class DIYAgent extends AbstractAgent {
    * Add project completion feedback
    */
   private async addFeedback(params: DIYAgentParams): Promise<AgentResult<DIYAgentResult>> {
-    const { projectId, rating, notes, lessonsLearned } = params;
+    const { projectId, rating, notes, lessonsLearned, userId } = params;
+    if (!userId) return { success: false, error: 'User ID is required' };
 
     if (!projectId) {
       return { success: false, error: 'Project ID is required' };
@@ -444,7 +447,7 @@ export class DIYAgent extends AbstractAgent {
         rating,
         notes,
         lessonsLearned
-      });
+      }, userId);
 
       this.emitLog('✅ Feedback recorded', 'success');
 

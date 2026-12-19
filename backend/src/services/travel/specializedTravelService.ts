@@ -1,3 +1,4 @@
+import { emitUserEvent } from '../../utils/userEvents';
 import axios from 'axios';
 import { configService } from '../core/configService';
 import travelSearchService from './travelSearchService';
@@ -167,11 +168,11 @@ class SpecializedTravelService {
     console.log('⛷️ Searching for ski trip deals...');
 
     if (io) {
-      io.emit('travel-log', {
+      emitUserEvent(io, 'travel-log', {
         message: '⛷️ Searching ski resorts across Europe...',
         type: 'info'
       });
-      io.emit('log', {
+      emitUserEvent(io, 'log', {
         message: '⛷️ Searching ski resorts across Europe...',
         type: 'info',
         agent: 'travel'
@@ -212,7 +213,7 @@ class SpecializedTravelService {
     const topResorts = filteredResorts.slice(0, configService.get('limits.travel.resorts.top.maxResults', 5) as number);
 
     if (io) {
-      io.emit('travel-log', {
+      emitUserEvent(io, 'travel-log', {
         message: `🎿 Checking ${topResorts.length} ski resorts: ${topResorts.map(r => r.name).join(', ')}`,
         type: 'info'
       });
@@ -225,19 +226,19 @@ class SpecializedTravelService {
       // Check for stop signal
       if (shouldStop && shouldStop()) {
         if (io) {
-          io.emit('travel-log', { message: '⏹️ Ski search stopped by user', type: 'warning' });
-          io.emit('log', { message: '⏹️ Ski search stopped by user', type: 'warning', agent: 'travel' });
+          emitUserEvent(io, 'travel-log', { message: '⏹️ Ski search stopped by user', type: 'warning' });
+          emitUserEvent(io, 'log', { message: '⏹️ Ski search stopped by user', type: 'warning', agent: 'travel' });
         }
         break;
       }
 
       try {
         if (io) {
-          io.emit('travel-log', {
+          emitUserEvent(io, 'travel-log', {
             message: `🔍 Searching deals for ${resort.name}, ${resort.country}...`,
             type: 'info'
           });
-          io.emit('log', {
+          emitUserEvent(io, 'log', {
             message: `🔍 Searching deals for ${resort.name}, ${resort.country}...`,
             type: 'info',
             agent: 'travel'
@@ -288,11 +289,11 @@ class SpecializedTravelService {
           });
 
           if (io) {
-            io.emit('travel-log', {
+            emitUserEvent(io, 'travel-log', {
               message: `✅ ${resort.name}: Found ${flights.length} flights from $${cheapestFlight.price.total}`,
               type: 'success'
             });
-            io.emit('log', {
+            emitUserEvent(io, 'log', {
               message: `✅ ${resort.name}: ${flights.length} flights from $${cheapestFlight.price.total}`,
               type: 'success',
               agent: 'travel'
@@ -311,7 +312,7 @@ class SpecializedTravelService {
     skiDeals.sort((a, b) => b.dealScore - a.dealScore);
 
     if (io) {
-      io.emit('travel-log', {
+      emitUserEvent(io, 'travel-log', {
         message: `✅ Found ${skiDeals.length} ski trip packages`,
         type: 'success'
       });
@@ -359,7 +360,7 @@ class SpecializedTravelService {
     ];
 
     if (io) {
-      io.emit('travel-log', {
+      emitUserEvent(io, 'travel-log', {
         message: '🏖️ Searching beach destinations...',
         type: 'info'
       });

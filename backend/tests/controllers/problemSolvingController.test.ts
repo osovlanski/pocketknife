@@ -109,6 +109,7 @@ describe('Problem Solving Controller', () => {
       status: mockStatus
     };
     mockReq = {
+      ...({ userId: 'user-123', userEmail: 'user@example.test', isAuthenticated: true }),
       body: {},
       params: {},
       query: {},

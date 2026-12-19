@@ -49,13 +49,15 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
-import routes from './routes';
+import { mountApi } from './routes/mountApi';
 import gmailService from './services/email/gmailService';
 import driveService from './services/email/driveService';
 import emailNotificationService from './services/email/emailNotificationService';
 import emailSchedulerService from './services/email/emailSchedulerService';
 import googleAuthService from './services/email/googleAuthService';
 import processControlService from './services/core/processControlService';
+import { sessionService, SESSION_COOKIE } from './services/core/sessionService';
+import { getPrisma } from './services/core/databaseService';
 import { databaseService } from './services/core/databaseService';
 import { cacheService } from './services/core/cacheService';
 import { configService } from './services/core/configService';
@@ -98,6 +100,26 @@ export const io = new Server(server, {
   }
 });
 
+// Socket authentication uses the same signed session as HTTP requests.
+io.use(async (socket, next) => {
+  try {
+    const origin = socket.handshake.headers.origin;
+    if (origin && !allowedOrigins.includes(origin)) return next(new Error('Untrusted socket origin'));
+    const cookies = Object.fromEntries((socket.handshake.headers.cookie || '').split(';').map(part => {
+      const i = part.indexOf('=');
+      return i < 0 ? [] : [part.slice(0, i).trim(), decodeURIComponent(part.slice(i + 1))];
+    }).filter(pair => pair.length === 2));
+    const userId = sessionService.verifyToken(cookies[SESSION_COOKIE] || '');
+    const prisma = getPrisma();
+    const user = userId && prisma ? await prisma.user.findUnique({ where: { id: userId } }) : null;
+    if (!user || user.status !== 'ACTIVE') return next(new Error('Authentication required'));
+    socket.data.userId = user.id;
+    socket.data.userEmail = user.email;
+    await socket.join(`user:${user.id}`);
+    next();
+  } catch { next(new Error('Authentication required')); }
+});
+
 // Make io available to other modules
 app.set('io', io);
 
@@ -137,10 +159,7 @@ app.use(cookieParser());
 app.use('/api', apiLimiter);
 
 // 5. Authentication - protect all API routes (except public ones)
-app.use(authenticate);
-
-// 6. Define routes
-app.use('/api', routes);
+mountApi(app);
 
 // Health check endpoint (public - no auth required)
 app.get('/health', async (req, res) => {

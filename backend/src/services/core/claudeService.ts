@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk';
-import https from 'https';
 import logger from '../../utils/logger';
 
 class ClaudeService {
@@ -20,8 +19,7 @@ class ClaudeService {
     logger.init('Initializing Claude client', { apiKeyLength: apiKey.length });
     
     this.client = new Anthropic({
-      apiKey: apiKey,
-      httpAgent: new https.Agent({ rejectUnauthorized: false })
+      apiKey
     });
   }
 

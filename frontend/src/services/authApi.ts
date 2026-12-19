@@ -82,7 +82,7 @@ export const clearStoredEmail = (): void => {
 // Create axios instance with dynamic headers
 const createAuthApi = () => {
   const email = getStoredEmail();
-  return axios.create({
+  return axios.create({ withCredentials: true,
     baseURL: API_BASE_URL,
     headers: email ? { 'X-User-Email': email } : {}
   });
@@ -130,73 +130,32 @@ export const forceGoogleReauth = async (): Promise<{ success: boolean; authUrl: 
 // USER AUTHENTICATION
 // =============================================================================
 
-export const signIn = async (email: string): Promise<{ success: boolean; user?: CurrentUser; error?: string }> => {
-  try {
-    const normalizedEmail = email.toLowerCase().trim();
-    logger.debug('signIn starting', { email: normalizedEmail, apiUrl: API_BASE_URL });
-    
-    // Store the email first so subsequent requests include it
-    setStoredEmail(normalizedEmail);
-    logger.debug('Email stored in localStorage');
-    
-    // Initialize admin - this will create/upgrade the user if it's the admin email
-    logger.debug('Calling /admin/initialize...');
-    const initResponse = await axios.post(`${API_BASE_URL}/admin/initialize`, {}, {
-      headers: { 'X-User-Email': normalizedEmail }
-    });
-    logger.debug('Initialize response', { status: initResponse.status });
-    
-    // Get user info
-    logger.debug('Calling /admin/me...');
-    const api = createAuthApi();
-    const response = await api.get('/admin/me');
-    logger.debug('/admin/me response', { status: response.status });
-    
-    const user = response.data.user;
-    if (!user) {
-      logger.error('No user in response');
-      clearStoredEmail();
-      return {
-        success: false,
-        error: 'User not found after sign in'
-      };
-    }
-    
-    logger.info('Sign in successful', { role: user.role });
-    return {
-      success: true,
-      user
-    };
-  } catch (error: any) {
-    logger.error('Sign in error', {
-      message: error.message,
-      status: error.response?.status,
-      data: error.response?.data
-    });
-    clearStoredEmail();
-    return {
-      success: false,
-      error: error.response?.data?.error || error.message || 'Failed to sign in'
-    };
+export const signIn = async (_email: string): Promise<{ success: boolean; user?: CurrentUser; error?: string }> => {
+  const user = await getCurrentUser();
+  if (user) {
+    setStoredEmail(user.email);
+    return { success: true, user };
   }
+  window.location.assign(`${API_BASE_URL}/auth/google`);
+  return { success: false, error: 'Continue with Google to verify your identity' };
 };
 
 export const signOut = (): void => {
-  clearStoredEmail();
+  void axios.post(`${API_BASE_URL}/auth/logout`).then(() => {
+    localStorage.removeItem(`pocketknife_chat_history:${getStoredEmail() || 'signed-out'}`);
+    clearStoredEmail();
+    localStorage.removeItem('pocketknife_chat_history');
+    window.location.reload();
+  }).catch(error => logger.error('Session logout failed', { error }));
 };
 
 export const getCurrentUser = async (): Promise<CurrentUser | null> => {
-  const email = getStoredEmail();
-  if (!email) return null;
-  
   try {
-    const api = createAuthApi();
-    const response = await api.get('/admin/me');
-    return response.data.user;
-  } catch (error) {
-    logger.error('Failed to get current user', { error });
-    return null;
-  }
+    const response = await createAuthApi().get('/admin/me');
+    const user = response.data.user;
+    if (user) setStoredEmail(user.email);
+    return user;
+  } catch { return null; }
 };
 
 export const isSignedIn = (): boolean => {

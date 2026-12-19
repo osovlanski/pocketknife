@@ -14,16 +14,16 @@ export const shoppingManifest: AgentMetadata = {
   keywords: ['#shopping', '#deal', '#price', '#discount', '#buy', '#order'],
   capabilities: [
     {
-      action: 'search',
+      action: 'search-products',
       description: 'Search for products and deals',
       parameters: [
         { name: 'query', type: 'string', required: true, description: 'Product search query' },
-        { name: 'maxPrice', type: 'number', required: false, description: 'Maximum price' }
+        { name: 'filters', type: 'object', required: false, description: 'Optional minPrice and maxPrice' }
       ],
       examples: ['Find deals on headphones', 'Search for the best price on a laptop']
     },
     {
-      action: 'get-saved-deals',
+      action: 'get-saved-products',
       description: 'Get saved deals and watchlist items',
       parameters: [],
       examples: ['Show my saved deals', 'What products am I tracking?']

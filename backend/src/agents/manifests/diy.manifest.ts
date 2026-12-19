@@ -14,12 +14,14 @@ export const diyManifest: AgentMetadata = {
   keywords: ['#diy', '#project', '#craft', '#build', '#make'],
   capabilities: [
     {
-      action: 'generate-project',
+      action: 'generate',
       description: 'Generate a DIY project idea with instructions',
       parameters: [
+        { name: 'budget', type: 'number', required: false, description: 'Project budget' },
+        { name: 'description', type: 'string', required: true, description: 'Project to build' },
         { name: 'category', type: 'string', required: false, description: 'Project category' },
-        { name: 'difficulty', type: 'string', required: false, description: 'Difficulty level' },
-        { name: 'materials', type: 'array', required: false, description: 'Available materials' }
+        { name: 'skillLevel', type: 'string', required: false, description: 'Difficulty level' },
+        { name: 'existingTools', type: 'array', required: false, description: 'Available materials' }
       ],
       examples: ['Give me a weekend woodworking project', 'DIY project for beginners with recycled materials']
     }

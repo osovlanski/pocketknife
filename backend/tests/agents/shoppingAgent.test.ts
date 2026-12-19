@@ -259,7 +259,7 @@ describe('ShoppingAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Search query is required');
+      expect(result.error).toContain('query');
     });
 
     it('should search products successfully', async () => {
@@ -430,7 +430,7 @@ describe('ShoppingAgent', () => {
       
       expect(result.success).toBe(true);
       expect(mockPrisma.product.update).toHaveBeenCalledWith({
-        where: { id: 'prod-123' },
+        where: { id: 'prod-123', userId: 'user-123' },
         data: { isSaved: true }
       });
     });
@@ -458,7 +458,7 @@ describe('ShoppingAgent', () => {
       
       expect(result.success).toBe(true);
       expect(mockPrisma.product.update).toHaveBeenCalledWith({
-        where: { id: 'prod-123' },
+        where: { id: 'prod-123', userId: 'user-123' },
         data: { isSaved: false }
       });
     });

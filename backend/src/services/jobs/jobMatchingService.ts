@@ -1,3 +1,4 @@
+import { emitUserEvent } from '../../utils/userEvents';
 import Anthropic from '@anthropic-ai/sdk';
 import { configService } from '../core/configService';
 
@@ -35,18 +36,18 @@ class JobMatchingService {
 
   private initializeClient() {
     if (this.client) return;
-    
+
     const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
     if (!apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not set');
     }
-    
+
     this.client = new Anthropic({ apiKey });
   }
 
   async matchJob(job: JobListing, cvData: any): Promise<JobMatch> {
     this.initializeClient();
-    
+
     if (!this.client) {
       throw new Error('Failed to initialize Anthropic client');
     }
@@ -58,13 +59,13 @@ class JobMatchingService {
       const desiredRoles = actualCVData.desiredRoles || [];
       const experience = actualCVData.experience || [];
       const yearsOfExperience = actualCVData.yearsOfExperience || 0;
-      
+
       // Validate we have usable CV data
       if (skills.length === 0 && desiredRoles.length === 0) {
         console.warn('⚠️ CV has no skills or desired roles - using basic matching');
         return this.basicMatch(job, actualCVData);
       }
-      
+
       const message = await this.client.messages.create({
         model: 'claude-sonnet-4-20250514',
         max_tokens: 1024,
@@ -136,23 +137,23 @@ Respond ONLY with valid JSON (no markdown, no backticks):
     const desiredRoles = cvData.desiredRoles || [];
     const currentRole = cvData.currentRole || '';
     const seniorityLevel = cvData.seniorityLevel || '';
-    
+
     const jobText = `${job.title} ${job.description}`.toLowerCase();
-    
+
     // Count matched skills
     const matchedSkills: string[] = [];
     const missingSkills: string[] = [];
-    
+
     skills.forEach((skill: string) => {
       const skillLower = skill.toLowerCase();
       // Check for exact match or common variations
-      if (jobText.includes(skillLower) || 
+      if (jobText.includes(skillLower) ||
           jobText.includes(skillLower.replace('.js', '')) ||
           jobText.includes(skillLower.replace('js', 'javascript'))) {
         matchedSkills.push(skill);
       }
     });
-    
+
     // Check for common tech keywords in job that candidate doesn't have
     const commonTech = configService.get('keywords.jobs.matching.commonTech', ['python', 'java', 'javascript', 'typescript', 'react', 'node', 'aws', 'docker', 'kubernetes', 'sql', 'mongodb', 'go', 'rust']) as string[];
     commonTech.forEach(tech => {
@@ -160,22 +161,22 @@ Respond ONLY with valid JSON (no markdown, no backticks):
         missingSkills.push(tech);
       }
     });
-    
+
     // Calculate base score from skills match
     let matchScore = 0;
     if (skills.length > 0) {
       const skillMatchRatio = matchedSkills.length / Math.max(skills.length, 1);
       matchScore = Math.round(skillMatchRatio * 50); // Up to 50 points for skills
     }
-    
+
     // Bonus for role match
-    const roleMatch = desiredRoles.some((role: string) => 
+    const roleMatch = desiredRoles.some((role: string) =>
       jobText.includes(role.toLowerCase())
     ) || jobText.includes(currentRole.toLowerCase());
     if (roleMatch) {
       matchScore += 25;
     }
-    
+
     // Bonus for seniority match
     if (seniorityLevel) {
       const seniorityKeywords = configService.get('keywords.jobs.matching.seniorityKeywords', {
@@ -188,20 +189,20 @@ Respond ONLY with valid JSON (no markdown, no backticks):
         matchScore += 15;
       }
     }
-    
+
     // Bonus for tech company indicators
     const techIndicators = configService.get('keywords.jobs.matching.techIndicators', ['startup', 'tech', 'software', 'engineering', 'developer', 'engineer']) as string[];
     if (techIndicators.some(ind => jobText.includes(ind))) {
       matchScore += 10;
     }
-    
+
     // Cap at 100
     matchScore = Math.min(matchScore, 100);
-    
-    const reasoning = matchedSkills.length > 0 
+
+    const reasoning = matchedSkills.length > 0
       ? `Basic match: ${matchedSkills.length} skills matched${roleMatch ? ', role title matches' : ''}`
       : 'Low match - few skill overlaps detected';
-    
+
     return {
       matchScore,
       matchedSkills: matchedSkills.slice(0, configService.get('limits.jobs.matching.matchedSkills.maxResults', 10) as number),
@@ -211,39 +212,39 @@ Respond ONLY with valid JSON (no markdown, no backticks):
   }
 
   async matchMultipleJobs(
-    jobs: JobListing[], 
-    cvData: CVData, 
-    io?: any, 
+    jobs: JobListing[],
+    cvData: CVData,
+    io?: any,
     matchThreshold: number = 75,
     shouldStop?: () => boolean
   ) {
     console.log(`🎯 Matching ${jobs.length} jobs against CV...`);
-    
+
     if (io) {
-      io.emit('log', { 
-        message: `🎯 Starting AI analysis of ${jobs.length} jobs...`, 
-        type: 'info' 
+      emitUserEvent(io, 'log', {
+        message: `🎯 Starting AI analysis of ${jobs.length} jobs...`,
+        type: 'info'
       });
-      io.emit('log', { 
-        message: `🔥 Jobs with ${matchThreshold}%+ match will appear immediately!`, 
-        type: 'info' 
+      emitUserEvent(io, 'log', {
+        message: `🔥 Jobs with ${matchThreshold}%+ match will appear immediately!`,
+        type: 'info'
       });
     }
-    
+
     const matchedJobs = [];
     let processedCount = 0;
     let streamedCount = 0;
     let wasStopped = false;
-    
+
     for (const job of jobs) {
       // Check for stop signal before processing each job
       if (shouldStop && shouldStop()) {
         console.log('🛑 Stop signal received - halting job matching');
         wasStopped = true;
         if (io) {
-          io.emit('log', { 
-            message: `🛑 Stopping... processed ${processedCount}/${jobs.length} jobs`, 
-            type: 'warning' 
+          emitUserEvent(io, 'log', {
+            message: `🛑 Stopping... processed ${processedCount}/${jobs.length} jobs`,
+            type: 'warning'
           });
         }
         break;
@@ -251,7 +252,7 @@ Respond ONLY with valid JSON (no markdown, no backticks):
 
       try {
         const match = await this.matchJob(job, cvData);
-        
+
         // Check for stop signal after API call
         if (shouldStop && shouldStop()) {
           console.log('🛑 Stop signal received after match - halting');
@@ -266,16 +267,16 @@ Respond ONLY with valid JSON (no markdown, no backticks):
           missingSkills: match.missingSkills,
           reasoning: match.reasoning
         };
-        
+
         matchedJobs.push(matchedJob);
         processedCount++;
-        
+
         console.log(`  ${job.title} at ${job.company}: ${match.matchScore}% match`);
-        
+
         // Stream job to frontend immediately if it meets threshold
         if (io && match.matchScore >= matchThreshold) {
           streamedCount++;
-          io.emit('job-match', {
+          emitUserEvent(io, 'job-match', {
             job: matchedJob,
             progress: {
               processed: processedCount,
@@ -283,22 +284,22 @@ Respond ONLY with valid JSON (no markdown, no backticks):
               streamedCount
             }
           });
-          
+
           // Also send a log message
-          io.emit('log', { 
-            message: `🎯 ${match.matchScore}% Match: ${job.title} at ${job.company}`, 
-            type: 'success' 
+          emitUserEvent(io, 'log', {
+            message: `🎯 ${match.matchScore}% Match: ${job.title} at ${job.company}`,
+            type: 'success'
           });
         }
-        
+
         // Send progress update every 5 jobs
         if (io && processedCount % 5 === 0) {
-          io.emit('log', { 
-            message: `⏳ Progress: ${processedCount}/${jobs.length} jobs analyzed (${streamedCount} matches found)`, 
-            type: 'info' 
+          emitUserEvent(io, 'log', {
+            message: `⏳ Progress: ${processedCount}/${jobs.length} jobs analyzed (${streamedCount} matches found)`,
+            type: 'info'
           });
         }
-        
+
       } catch (error) {
         console.error(`  ❌ Error matching ${job.title}:`, error);
         processedCount++;
@@ -307,25 +308,25 @@ Respond ONLY with valid JSON (no markdown, no backticks):
 
     // Sort by match score
     matchedJobs.sort((a, b) => b.matchScore - a.matchScore);
-    
+
     if (wasStopped) {
       console.log(`⏹️ Stopped after matching ${matchedJobs.length} jobs`);
       if (io) {
-        io.emit('log', { 
-          message: `⏹️ Search stopped. Found ${streamedCount} matches in ${processedCount} jobs analyzed.`, 
-          type: 'warning' 
+        emitUserEvent(io, 'log', {
+          message: `⏹️ Search stopped. Found ${streamedCount} matches in ${processedCount} jobs analyzed.`,
+          type: 'warning'
         });
       }
     } else {
       console.log(`✅ Matched ${matchedJobs.length} jobs successfully`);
       if (io) {
-        io.emit('log', { 
-          message: `✅ Analysis complete! ${streamedCount} jobs meet your ${matchThreshold}%+ threshold`, 
-          type: 'success' 
+        emitUserEvent(io, 'log', {
+          message: `✅ Analysis complete! ${streamedCount} jobs meet your ${matchThreshold}%+ threshold`,
+          type: 'success'
         });
       }
     }
-    
+
     return matchedJobs;
   }
 }

@@ -6,7 +6,7 @@
  * - Uses CSS modules for styling
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Mail, 
   FileText, 
@@ -86,7 +86,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({ onLogin }) => (
       
       <p className={styles.authSubtitle}>
         To use the AI Email Agent, you need to connect your Google account. 
-        This allows the agent to read, classify, and organize your emails automatically.
+        This allows the agent to read, classify, and organize your emails when you request processing.
       </p>
 
       <div style={{ 
@@ -144,6 +144,7 @@ const LoadingScreen: React.FC = () => (
 
 const GmailAgent: React.FC = () => {
   const gmail = useGmail();
+  const [preferenceError, setPreferenceError] = useState('');
 
   // Show loading state while checking auth
   if (gmail.isAuthenticated === null) {
@@ -181,28 +182,24 @@ const GmailAgent: React.FC = () => {
             <label className={styles.configLabel}>Notification Method</label>
             <select
               value={gmail.config.notificationMethod}
-              onChange={(e) => gmail.setConfig(prev => ({ ...prev, notificationMethod: e.target.value }))}
+              onChange={(e) => {
+                setPreferenceError('');
+                void gmail.updateNotificationMethod(e.target.value).catch(error => setPreferenceError(error.message));
+              }}
               className={styles.configSelect}
             >
-              <option value="email">Email (FREE)</option>
-              <option value="discord">Discord (FREE)</option>
-              <option value="telegram">Telegram (FREE)</option>
+              <option value="email">Email</option>
+              <option value="discord">Discord</option>
+              <option value="telegram">Telegram</option>
               <option value="all">All Methods</option>
               <option value="whatsapp" disabled>WhatsApp (Coming Soon)</option>
             </select>
             <p style={{ fontSize: '0.75rem', color: 'rgb(148, 163, 184)', marginTop: '0.25rem' }}>
-              Configure in backend .env file
+              {preferenceError || 'Saved to your account. Delivery depends on connected services.'}
             </p>
           </div>
           <div className={styles.configGroup}>
-            <label className={styles.configLabel}>Check Interval (seconds)</label>
-            <input
-              type="number"
-              min="30"
-              value={gmail.config.checkInterval}
-              onChange={(e) => gmail.setConfig(prev => ({ ...prev, checkInterval: parseInt(e.target.value) }))}
-              className={styles.configInput}
-            />
+            <p>Automatic processing is currently unavailable. Process unread mail manually.</p>
           </div>
         </div>
       </div>

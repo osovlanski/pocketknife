@@ -6,7 +6,7 @@ import axios from 'axios';
 import { getStoredEmail } from './authApi';
 import { API_BASE_URL } from '../config';
 
-const api = axios.create({ baseURL: API_BASE_URL });
+const api = axios.create({ withCredentials: true, baseURL: API_BASE_URL });
 api.interceptors.request.use((config) => {
   const email = getStoredEmail();
   if (email) {

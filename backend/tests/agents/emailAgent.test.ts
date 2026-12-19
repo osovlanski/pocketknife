@@ -91,6 +91,9 @@ vi.mock('../../src/utils/logger', () => ({
   }
 }));
 
+const { processUnread } = vi.hoisted(() => ({ processUnread: vi.fn() }));
+vi.mock('../../src/services/email/emailWorkflowService', () => ({ emailWorkflowService: { processUnread } }));
+
 // Import agent AFTER mocks are set up
 import { EmailAgent } from '../../src/agents/EmailAgent';
 
@@ -100,6 +103,7 @@ describe('Email Agent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     agent = new EmailAgent();
+    processUnread.mockResolvedValue({ processed: 2, errors: 0 });
     
     // Set up default mock implementations
     mockPrisma.emailStats.findUnique.mockResolvedValue({
@@ -123,13 +127,15 @@ describe('Email Agent', () => {
   });
 
   describe('process action', () => {
-    it('should handle process action (delegated to endpoint)', async () => {
+    it('should execute the shared email workflow', async () => {
       const result = await agent.execute({
         action: 'process',
         userId: 'user-123'
       });
 
       expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ processed: 2 });
+      expect(processUnread).toHaveBeenCalled();
     });
   });
 

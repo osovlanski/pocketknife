@@ -1,4 +1,6 @@
+import { emitUserEvent } from '../utils/userEvents';
 import { Request, Response } from 'express';
+import { emailWorkflowService } from '../services/email/emailWorkflowService';
 import gmailService from '../services/email/gmailService';
 import claudeService from '../services/core/claudeService';
 import driveService from '../services/email/driveService';
@@ -12,36 +14,6 @@ import emailNotificationService from '../services/email/emailNotificationService
 import discordNotificationService from '../services/notifications/discordNotificationService';
 import telegramNotificationService from '../services/notifications/telegramNotificationService';
 import logger from '../utils/logger';
-
-/**
- * Load user's notification method preference from database
- */
-const loadUserNotificationPreference = async (userEmail: string | undefined): Promise<string | null> => {
-  if (!userEmail) return null;
-  
-  try {
-    const prisma = getPrisma();
-    if (!prisma) return null;
-    
-    const user = await prisma.user.findUnique({
-      where: { email: userEmail },
-      include: { preferences: true }
-    });
-    
-    return user?.preferences?.notificationMethod || null;
-  } catch (error) {
-    console.error('Error loading user notification preference:', error);
-    return null;
-  }
-};
-
-// Helper for consistent logging
-const emitLog = (io: any, message: string, type: 'info' | 'success' | 'warning' | 'error') => {
-  if (io) {
-    io.emit('log', { message, type, agent: 'email' });
-    io.emit('email-log', { message, type }); // Keep legacy event for backward compatibility
-  }
-};
 
 export const classifyEmail = async (req: Request, res: Response) => {
     const { email } = req.body;
@@ -58,30 +30,12 @@ export const classifyEmail = async (req: Request, res: Response) => {
 };
 
 export const processEmail = async (req: Request, res: Response) => {
-    const { email } = req.body;
-
-    try {
-        const classification = await claudeService.classifyEmail(email);
-        
-        // Delegate to emailProcessor for business logic
-        if (classification.category === 'INVOICE') {
-            await emailProcessor.handleInvoice(email, classification);
-        } else if (classification.category === 'JOB_OFFER') {
-            await emailProcessor.handleJobOffer(email, classification);
-        } else if (classification.category === 'SPAM') {
-            await emailProcessor.handleSpam(email);
-        }
-        
-        res.status(200).json({ 
-            message: 'Email processed successfully', 
-            classification 
-        });
-    } catch (error) {
-        res.status(500).json({ 
-            message: 'Error processing email', 
-            error: (error as Error).message 
-        });
-    }
+  try {
+    const outcome = await emailWorkflowService.processEmail(req.body.email);
+    res.status(200).json({ ...outcome, message: outcome.processed ? 'Email processed successfully' : 'Email requires review' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error processing email', error: (error as Error).message });
+  }
 };
 
 export const getUnprocessedEmails = async (req: Request, res: Response) => {
@@ -97,204 +51,12 @@ export const getUnprocessedEmails = async (req: Request, res: Response) => {
 };
 
 export const processAllEmails = async (req: Request, res: Response) => {
-    try {
-        const io = req.app.get('io');
-        const userEmail = req.headers['x-user-email'] as string;
-        
-        // Load user's notification preference
-        const notificationMethod = await loadUserNotificationPreference(userEmail);
-        if (notificationMethod) {
-          emailProcessor.setUserNotificationMethod(notificationMethod);
-          logger.info(`📤 Using user notification preference: ${notificationMethod}`);
-        }
-        
-        // Start process and track it
-        processControlService.startProcess('email');
-        
-        logger.info('📧 Starting to process all emails...');
-        emitLog(io, '🚀 Starting email processing...', 'info');
-        
-        const emails = await gmailService.getUnprocessedEmails();
-        logger.info(`📬 Found ${emails.length} unprocessed emails`);
-        emitLog(io, `📬 Found ${emails.length} unread email(s) to process`, 'info');
-        
-        const results = {
-            processed: 0,
-            invoices: 0,
-            jobOffers: 0,
-            official: 0,
-            spam: 0,
-            errors: 0,
-            total: emails.length
-        };
-
-        let wasStopped = false;
-
-        for (let i = 0; i < emails.length; i++) {
-            // Check for stop signal before processing each email
-            if (processControlService.shouldStop('email')) {
-                logger.info('🛑 Stop signal received - halting email processing');
-                wasStopped = true;
-                break;
-            }
-
-            const email = emails[i];
-            const emailNum = i + 1;
-            const remaining = emails.length - i - 1;
-            
-            try {
-                logger.info(`Processing email: ${email.subject}`);
-                emitLog(io, `📧 [${emailNum}/${emails.length}] Processing: "${email.subject.substring(0, 60)}${email.subject.length > 60 ? '...' : ''}"`, 'info');
-                
-                // Check for learned patterns first (faster than AI classification)
-                const patternMatch = await emailPatternService.findMatchingPattern(email);
-                let classification;
-                let usedPattern = false;
-                
-                if (patternMatch && patternMatch.confidence >= 0.8) {
-                  // Use learned pattern for classification
-                  classification = {
-                    category: patternMatch.category,
-                    confidence: patternMatch.confidence,
-                    customTag: patternMatch.customTag,
-                    reasoning: `Matched learned pattern${patternMatch.customTag ? `: ${patternMatch.customTag}` : ''}`
-                  };
-                  usedPattern = true;
-                  emitLog(io, `🧠 Using learned pattern: ${patternMatch.customTag || patternMatch.category}`, 'info');
-                } else {
-                  // Fall back to AI classification
-                  classification = await claudeService.classifyEmail(email);
-                  
-                  // Record this email for future pattern learning
-                  await emailPatternService.recordEmailForLearning(email, classification);
-                }
-                
-                logger.info(`Classification: ${classification.category} (${classification.confidence})${usedPattern ? ' [from pattern]' : ''}`);
-                
-                // Check for stop signal after classification (API call)
-                if (processControlService.shouldStop('email')) {
-                    logger.info('🛑 Stop signal received after classification - halting');
-                    wasStopped = true;
-                    break;
-                }
-                
-                if (classification.confidence >= parseFloat(process.env.CONFIDENCE_THRESHOLD || '0.75')) {
-                    // Delegate to emailProcessor for consistent business logic
-                    switch (classification.category) {
-                        case 'INVOICE':
-                            emitLog(io, `📄 Classified as INVOICE (${Math.round(classification.confidence * 100)}% confident)`, 'success');
-                            const invoiceResult = await emailProcessor.handleInvoice(email, classification);
-                            emitLog(io, `💾 Invoice saved to Google Drive: ${classification.suggested_filename || 'invoice.pdf'}`, 'success');
-                            results.invoices++;
-                            break;
-                        
-                        case 'JOB_OFFER':
-                            emitLog(io, `💼 Classified as JOB OFFER (${Math.round(classification.confidence * 100)}% confident)`, 'success');
-                            const jobResult = await emailProcessor.handleJobOffer(email, classification);
-                            emitLog(io, `📧 Job offer notification sent to ${process.env.ALERT_EMAIL}`, 'success');
-                            results.jobOffers++;
-                            break;
-                        
-                        case 'SPAM':
-                            emitLog(io, `🗑️ Classified as SPAM (${Math.round(classification.confidence * 100)}% confident) - Moving to spam folder`, 'warning');
-                            await emailProcessor.handleSpam(email);
-                            results.spam++;
-                            break;
-                        
-                        case 'OFFICIAL':
-                            emitLog(io, `🏛️ Classified as OFFICIAL (${Math.round(classification.confidence * 100)}% confident) - Government/Municipality email`, 'success');
-                            await emailProcessor.handleOfficial(email, classification);
-                            emitLog(io, '📁 Official email saved and labeled', 'success');
-                            results.official++;
-                            break;
-                    }
-                    
-                    await gmailService.addLabel(email.id, 'processed');
-                    results.processed++;
-                    
-                    emitLog(io, `✅ Email ${emailNum}/${emails.length} processed (${remaining} remaining)`, 'info');
-                }
-            } catch (error: any) {
-                console.error(`❌ Error processing email ${email.id}:`, error);
-                
-                // Enhanced error logging
-                let errorMsg = error.message || 'Unknown error';
-                if (error.message?.includes('Connection error') || error.code === 'ECONNREFUSED') {
-                    errorMsg = 'API Connection Error - Check internet connection';
-                    console.error('❌ API Connection Error - Check internet connection');
-                } else if (error.message?.includes('authentication')) {
-                    errorMsg = 'Authentication Error - Check API key';
-                    console.error('❌ Authentication Error - Check API key');
-                }
-                
-                emitLog(io, `❌ Error processing email: ${errorMsg}`, 'error');
-                
-                results.errors++;
-            }
-        }
-
-        // Complete the process
-        processControlService.completeProcess('email', wasStopped);
-
-        if (wasStopped) {
-            emitLog(io, `⏹️ Processing stopped. Processed: ${results.processed}/${emails.length} emails before stopping.`, 'warning');
-        } else {
-            logger.info('✅ All emails processed:', results);
-            emitLog(io, `✅ Processing complete! Processed: ${results.processed}, Invoices: ${results.invoices}, Job Offers: ${results.jobOffers}, Official: ${results.official}, Spam: ${results.spam}${results.errors > 0 ? `, Errors: ${results.errors}` : ''}`, 'success');
-            
-            // Learn patterns from this batch (improved sender pattern learning)
-            if (emails.length >= 3 && !wasStopped) {
-                try {
-                    emitLog(io, '🧠 Learning sender patterns for auto-tagging...', 'info');
-                    const learnedPatterns = await emailPatternService.learnPatternsFromBatch(emails);
-                    
-                    if (learnedPatterns.length > 0) {
-                        emitLog(io, `✨ Learned ${learnedPatterns.length} new sender patterns`, 'success');
-                        learnedPatterns.forEach(pattern => {
-                            const tag = pattern.customTag || pattern.category;
-                            emitLog(io, `  📋 ${pattern.senderDomain} → ${tag}`, 'info');
-                        });
-                        (results as any).learnedPatterns = learnedPatterns;
-                    }
-                } catch (patternError) {
-                    console.warn('Pattern learning failed:', patternError);
-                }
-                
-                // Also analyze patterns for additional rule suggestions
-                try {
-                    const patternAnalysis = await claudeService.analyzeEmailPatterns(emails);
-                    
-                    if (patternAnalysis.suggestedRules.length > 0) {
-                        emitLog(io, `💡 Found ${patternAnalysis.suggestedRules.length} potential new rules`, 'success');
-                        patternAnalysis.suggestedRules.forEach(rule => {
-                            emitLog(io, `  📋 ${rule.type}: "${rule.pattern}" → ${rule.suggestedCategory} (${Math.round(rule.confidence * 100)}%)`, 'info');
-                        });
-                    }
-                    
-                    // Add suggested rules to response
-                    (results as any).suggestedRules = patternAnalysis.suggestedRules;
-                } catch (patternError) {
-                    console.warn('Pattern analysis failed:', patternError);
-                }
-            }
-        }
-
-        res.status(200).json({ 
-            message: wasStopped ? 'Processing stopped by user' : 'All emails processed', 
-            stopped: wasStopped,
-            results 
-        });
-    } catch (error) {
-        // Make sure to complete the process on error
-        processControlService.completeProcess('email', false);
-        
-        console.error('❌ Error in processAllEmails:', error);
-        res.status(500).json({ 
-            message: 'Error processing emails', 
-            error: (error as Error).message,
-            stack: (error as Error).stack
-        });
-    }
+  try {
+    const results = await emailWorkflowService.processUnread(req.body?.maxEmails);
+    res.status(200).json({ message: results.errors ? 'Email processing completed with errors' : 'Email processing complete', stopped: results.stopped, results });
+  } catch (error) {
+    res.status(500).json({ message: 'Error processing emails', error: (error as Error).message });
+  }
 };
 
 export const testNotification = async (req: Request, res: Response) => {
@@ -358,7 +120,7 @@ export const getInvoices = async (req: Request, res: Response) => {
                 invoices: [],
                 authRequired: true,
                 message: result.message,
-                driveFolder: process.env.GOOGLE_DRIVE_FOLDER_ID 
+                driveFolder: process.env.DRIVE_FOLDER_ID
             });
             return;
         }
@@ -366,7 +128,7 @@ export const getInvoices = async (req: Request, res: Response) => {
         res.status(200).json({ 
             invoices: result.invoices,
             authRequired: false,
-            driveFolder: process.env.GOOGLE_DRIVE_FOLDER_ID 
+            driveFolder: process.env.DRIVE_FOLDER_ID
         });
     } catch (error) {
         res.status(500).json({ 

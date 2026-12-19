@@ -23,7 +23,7 @@ let sharedSocket: Socket | null = null;
 
 const getSocket = (): Socket => {
   if (!sharedSocket) {
-    sharedSocket = io(SOCKET_URL);
+    sharedSocket = io(SOCKET_URL, { withCredentials: true });
     
     // Listen for process status updates from backend
     sharedSocket.on('process-status', (data: { agent: AgentType; status: string }) => {

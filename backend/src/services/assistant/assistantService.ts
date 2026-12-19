@@ -414,8 +414,8 @@ Respond ONLY with valid JSON (no markdown, no backticks):`;
           agentId,
           action,
           params: {
-            userId,
-            ...agentParams
+            ...agentParams,
+            userId
           },
           dependsOn: stepId > 1 ? [`step-${stepId - 1}`] : undefined,
           status: 'pending'

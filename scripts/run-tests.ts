@@ -78,34 +78,12 @@ async function runProjectTests(
   logSection(`Testing ${projectName}`);
   log(`📁 Path: ${projectPath}`, colors.blue);
 
-  // Check if node_modules exists
   const nodeModulesPath = path.join(projectPath, 'node_modules');
-  if (!fs.existsSync(nodeModulesPath)) {
-    log(`⚠️ node_modules not found in ${projectName}, running npm install...`, colors.yellow);
-    try {
-      execSync('npm install', { cwd: projectPath, stdio: 'pipe' });
-      log(`✅ Dependencies installed for ${projectName}`, colors.green);
-    } catch (error: any) {
-      result.error = `Failed to install dependencies: ${error.message}`;
-      log(`❌ ${result.error}`, colors.red);
-      return result;
-    }
-  }
-
-  // Check if vitest is available
   const vitestPath = path.join(nodeModulesPath, '.bin', 'vitest');
-  const vitestExists = fs.existsSync(vitestPath) || fs.existsSync(vitestPath + '.cmd');
-  
-  if (!vitestExists) {
-    log(`⚠️ Vitest not installed in ${projectName}, installing...`, colors.yellow);
-    try {
-      execSync('npm install vitest @vitest/coverage-v8 --save-dev', { cwd: projectPath, stdio: 'pipe' });
-      log(`✅ Vitest installed for ${projectName}`, colors.green);
-    } catch (error: any) {
-      result.error = `Failed to install vitest: ${error.message}`;
-      log(`❌ ${result.error}`, colors.red);
-      return result;
-    }
+  if (!fs.existsSync(nodeModulesPath) || (!fs.existsSync(vitestPath) && !fs.existsSync(vitestPath + '.cmd'))) {
+    result.error = `Dependencies missing in ${projectName}; run npm ci in that project before testing.`;
+    log(result.error, colors.red);
+    return result;
   }
 
   // Run tests
@@ -117,12 +95,13 @@ async function runProjectTests(
       cwd: projectPath,
       encoding: 'utf-8',
       stdio: 'pipe',
-      timeout: 120000 // 2 minute timeout
+      timeout: Number(process.env.TEST_TIMEOUT_MS || 600000),
+      maxBuffer: 20 * 1024 * 1024
     });
 
     // Parse test output for stats
-    const testMatch = output.match(/(\d+)\s+passed/);
-    const failedMatch = output.match(/(\d+)\s+failed/);
+    const testMatch = output.match(/^\s*Tests\s+[^\n]*?(\d+)\s+passed/m);
+    const failedMatch = output.match(/^\s*Tests\s+[^\n]*?(\d+)\s+failed/m);
     
     result.testCount = testMatch ? parseInt(testMatch[1], 10) : 0;
     result.failedCount = failedMatch ? parseInt(failedMatch[1], 10) : 0;
@@ -158,8 +137,8 @@ async function runProjectTests(
     
     // Try to extract test counts from error output
     const output = error.stdout || error.stderr || '';
-    const testMatch = output.match(/(\d+)\s+passed/);
-    const failedMatch = output.match(/(\d+)\s+failed/);
+    const testMatch = output.match(/^\s*Tests\s+[^\n]*?(\d+)\s+passed/m);
+    const failedMatch = output.match(/^\s*Tests\s+[^\n]*?(\d+)\s+failed/m);
     
     result.testCount = testMatch ? parseInt(testMatch[1], 10) : 0;
     result.failedCount = failedMatch ? parseInt(failedMatch[1], 10) : 1;

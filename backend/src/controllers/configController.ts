@@ -137,7 +137,7 @@ export const getConfig = async (req: Request, res: Response) => {
 export const updateConfig = async (req: Request, res: Response) => {
   try {
     const { id, value } = req.body;
-    const adminEmail = req.headers['x-user-email'] as string;
+    const adminEmail = (req as Request & { userEmail: string }).userEmail;
 
     if (!id) {
       return res.status(400).json({ 

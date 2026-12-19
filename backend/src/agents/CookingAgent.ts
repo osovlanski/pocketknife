@@ -409,13 +409,14 @@ export class CookingAgent extends AbstractAgent {
   }
 
   private async addListItem(params: CookingParams): Promise<AgentResult<CookingResult>> {
-    const { listId, listItemData } = params;
+    const { listId, listItemData, userId } = params;
+    if (!userId) return { success: false, error: 'User ID is required' };
 
     if (!listId) return { success: false, error: 'List ID is required' };
     if (!listItemData || !listItemData.name) return { success: false, error: 'Item name is required' };
 
     try {
-      const item = await cookingService.addListItem(listId, listItemData);
+      const item = await cookingService.addListItem(listId, listItemData, userId);
       return { success: true, data: { item } };
     } catch (error: any) {
       return { success: false, error: error.message };
@@ -423,13 +424,14 @@ export class CookingAgent extends AbstractAgent {
   }
 
   private async toggleListItem(params: CookingParams): Promise<AgentResult<CookingResult>> {
-    const { listItemId, isChecked } = params;
+    const { listItemId, isChecked, userId } = params;
+    if (!userId) return { success: false, error: 'User ID is required' };
 
     if (!listItemId) return { success: false, error: 'List item ID is required' };
     if (isChecked === undefined) return { success: false, error: 'isChecked is required' };
 
     try {
-      const item = await cookingService.toggleListItem(listItemId, isChecked);
+      const item = await cookingService.toggleListItem(listItemId, isChecked, userId);
       return { success: true, data: { item } };
     } catch (error: any) {
       return { success: false, error: error.message };
@@ -552,7 +554,8 @@ export class CookingAgent extends AbstractAgent {
   // ===========================================================================
 
   private async processInvoice(params: CookingParams): Promise<AgentResult<CookingResult>> {
-    const { invoiceId, invoiceDate, merchant, invoiceItems } = params;
+    const { invoiceId, invoiceDate, merchant, invoiceItems, userId } = params;
+    if (!userId) return { success: false, error: 'User ID is required' };
 
     if (!invoiceId) return { success: false, error: 'Invoice ID is required' };
     if (!invoiceItems || invoiceItems.length === 0) {
@@ -566,7 +569,8 @@ export class CookingAgent extends AbstractAgent {
         invoiceId,
         invoiceDate ? new Date(invoiceDate) : new Date(),
         merchant || 'Unknown',
-        invoiceItems
+        invoiceItems,
+        userId
       );
       this.emitLog(`✅ Processed ${result.processed} items from invoice`, 'success');
       return { success: true, data: { processed: result.processed, matched: result.matched } };

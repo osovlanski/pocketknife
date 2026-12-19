@@ -1,3 +1,4 @@
+import { emitUserEvent } from '../../utils/userEvents';
 import axios from 'axios';
 import { configService } from '../core/configService';
 import type { TripSearchRequest, FlightOffer, HotelOffer, TravelSearchResult, FlexibleDateResult } from '../../types/travel';
@@ -555,7 +556,7 @@ class TravelSearchService {
   async searchTravel(request: TripSearchRequest, io?: any): Promise<TravelSearchResult> {
     try {
       if (io) {
-        io.emit('travel-log', {
+        emitUserEvent(io, 'travel-log', {
           message: `🌍 Searching travel options for ${request.destinations[0]}...`,
           type: 'info'
         });
@@ -568,7 +569,7 @@ class TravelSearchService {
       ]);
 
       if (io) {
-        io.emit('travel-log', {
+        emitUserEvent(io, 'travel-log', {
           message: `✅ Found ${flights.length} flights and ${hotels.length} hotels`,
           type: 'success'
         });

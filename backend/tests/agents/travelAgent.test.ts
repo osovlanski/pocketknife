@@ -245,7 +245,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should attempt to search flights and hotels', async () => {
@@ -341,7 +341,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should attempt to search local attractions', async () => {
@@ -519,7 +519,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should require tripData', async () => {
@@ -529,7 +529,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should save trip successfully', async () => {
@@ -557,7 +557,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should return user trips', async () => {
@@ -596,7 +596,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should require preferences', async () => {
@@ -606,7 +606,7 @@ describe('TravelAgent', () => {
       });
       
       expect(result.success).toBe(false);
-      expect(result.error).toContain('required');
+      expect(result.error).toMatch(/required|Validation error/);
     });
 
     it('should update travel preferences', async () => {

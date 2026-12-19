@@ -1,3 +1,4 @@
+import { emitUserEvent } from '../utils/userEvents';
 /**
  * Interview Controller
  * 
@@ -13,8 +14,8 @@ import logger from '../utils/logger';
 // Helper for consistent logging
 const emitLog = (io: any, message: string, type: 'info' | 'success' | 'warning' | 'error') => {
   if (io) {
-    io.emit('log', { message, type, agent: 'jobs' });
-    io.emit('job-log', { message, type }); // Keep legacy event for backward compatibility
+    emitUserEvent(io, 'log', { message, type, agent: 'jobs' });
+    emitUserEvent(io, 'job-log', { message, type }); // Keep legacy event for backward compatibility
   }
 };
 

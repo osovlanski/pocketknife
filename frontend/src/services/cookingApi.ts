@@ -9,7 +9,7 @@ import { getStoredEmail } from './authApi';
 import { API_BASE_URL } from '../config';
 
 // Create axios instance with dynamic auth
-const cookingAxios = axios.create({ baseURL: API_BASE_URL });
+const cookingAxios = axios.create({ withCredentials: true, baseURL: API_BASE_URL });
 cookingAxios.interceptors.request.use((config) => {
   const email = getStoredEmail();
   if (email) {

@@ -8,9 +8,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Request, Response } from 'express';
 
 // Use vi.hoisted for mocks
-const { mockGoogleAuthService } = vi.hoisted(() => ({
+const { mockGoogleAuthService, mockUserUpsert } = vi.hoisted(() => ({
+  mockUserUpsert: vi.fn(),
   mockGoogleAuthService: {
     isAuthenticated: vi.fn(),
+    getConnectedEmail: vi.fn(),
     getUserInfo: vi.fn(),
     getEmailFromTokens: vi.fn(),
     getAuthUrl: vi.fn(),
@@ -35,13 +37,25 @@ vi.mock('../../src/utils/logger', () => ({
   }
 }));
 
+vi.mock('../../src/services/core/databaseService', () => ({
+  getPrisma: () => ({ user: { upsert: mockUserUpsert } })
+}));
+import { sessionService } from '../../src/services/core/sessionService';
+
 // Static imports after mocks
 import {
   getGoogleAuthStatus,
   initiateGoogleAuth,
-  handleGoogleCallback,
+  handleGoogleCallback as actualHandleGoogleCallback,
   disconnectGoogle
 } from '../../src/controllers/authController';
+
+const handleGoogleCallback = async (req: Request, res: Response) => {
+  const state = sessionService.createOAuthState(res);
+  req.query.state = state;
+  req.cookies = { pocketknife_oauth_state: state };
+  return actualHandleGoogleCallback(req, res);
+};
 
 describe('Auth Controller', () => {
   let mockReq: Partial<Request>;
@@ -52,6 +66,7 @@ describe('Auth Controller', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockUserUpsert.mockResolvedValue({ id: 'verified-user', status: 'ACTIVE' });
     
     mockJson = vi.fn();
     mockRedirect = vi.fn();
@@ -59,15 +74,19 @@ describe('Auth Controller', () => {
     mockRes = {
       json: mockJson,
       status: mockStatus,
-      redirect: mockRedirect
+      redirect: mockRedirect,
+      cookie: vi.fn(),
+      clearCookie: vi.fn()
     };
     mockReq = {
       body: {},
       params: {},
-      query: {}
+      query: {},
+      ...({ isAuthenticated: true, userId: 'verified-user', userEmail: 'user@test.com' })
     };
 
     // Reset mock values to defaults
+    mockGoogleAuthService.getConnectedEmail.mockResolvedValue('user@test.com');
     mockGoogleAuthService.isAuthenticated.mockReturnValue(false);
     mockGoogleAuthService.getUserInfo.mockResolvedValue(null);
     mockGoogleAuthService.getEmailFromTokens.mockResolvedValue(null);
@@ -128,6 +147,22 @@ describe('Auth Controller', () => {
   });
 
   describe('handleGoogleCallback', () => {
+    it('rejects an unbound OAuth callback before exchanging the code', async () => {
+      mockReq.query = { code: 'forged-code', state: 'forged-state' };
+      await actualHandleGoogleCallback(mockReq as Request, mockRes as Response);
+      expect(mockGoogleAuthService.handleCallback).not.toHaveBeenCalled();
+      expect(mockRedirect).toHaveBeenCalledWith(expect.stringContaining('auth=error'));
+    });
+
+    it('keeps new non-admin accounts pending and does not issue a session', async () => {
+      mockReq.query = { code: 'test-code' };
+      mockUserUpsert.mockResolvedValue({ id: 'new-user', status: 'PENDING' });
+      await handleGoogleCallback(mockReq as Request, mockRes as Response);
+      expect(mockUserUpsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ status: 'PENDING', role: 'USER' }) }));
+      expect(mockRes.cookie).not.toHaveBeenCalledWith('pocketknife_session', expect.anything(), expect.anything());
+      expect(mockRedirect).toHaveBeenCalledWith(expect.stringContaining('auth=error'));
+    });
+
     it('should handle successful callback', async () => {
       mockGoogleAuthService.handleCallback.mockResolvedValue({ 
         success: true, 
